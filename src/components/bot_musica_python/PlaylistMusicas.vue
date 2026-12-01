@@ -606,7 +606,7 @@ function removerMusica(pasta, id) {
 async function selecionarMusica(pasta, musica) {
   pastaAtualId.value = pasta.id
   musicaAtualId.value = musica.id
-  await atualizarCapa(musica)
+  void atualizarCapa(musica)
   await enviarComando(musica.link, "play")
 }
 
