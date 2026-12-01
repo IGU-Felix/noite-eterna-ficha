@@ -14,37 +14,12 @@
           title="Enviar ordem de iniciativa ao Discord" aria-label="Enviar ordem de iniciativa ao Discord">⚄</button>
         <button class="sessao-ferramenta-mestre" @click="cardAberto = true"
           title="Configurar card do Discord" aria-label="Configurar card do Discord">▣</button>
-        <button class="sessao-ferramenta-mestre" @click="abrirInstaladores"
-          title="Baixar instaladores" aria-label="Baixar instaladores">⇩</button>
       </div>
       <button class="sessao-fechar" @mousedown.stop @click="$emit('fechar')" title="fechar">×</button>
     </div>
 
     <div class="sessao-corpo">
       <CardDiscord v-if="cardAberto" @fechar="cardAberto = false" />
-
-      <div v-if="instaladoresAbertos" class="sessao-instaladores-overlay" @mousedown.stop>
-        <section class="sessao-instaladores-dialog" role="dialog" aria-modal="true"
-          aria-labelledby="sessao-instaladores-titulo">
-          <button class="sessao-instaladores-fechar" @click="instaladoresAbertos = false"
-            title="Fechar" aria-label="Fechar">×</button>
-          <h2 id="sessao-instaladores-titulo">Instaladores</h2>
-          <p>Escolha o sistema para baixar a versão mais recente da ficha.</p>
-          <p v-if="instaladoresCarregando">Verificando instaladores disponíveis...</p>
-          <p v-else-if="instaladoresErro">{{ instaladoresErro }}</p>
-          <template v-else-if="instaladoresCarregados">
-            <a v-if="instaladorLinuxDisponivel" class="sessao-instalador-link"
-              href="https://github.com/IGU-Felix/noite-eterna-ficha/releases/latest/download/Noite-Eterna-Linux-amd64.deb"
-              target="_blank" rel="noopener noreferrer">Linux (.deb)</a>
-            <a v-if="instaladorWindowsDisponivel" class="sessao-instalador-link"
-              href="https://github.com/IGU-Felix/noite-eterna-ficha/releases/latest/download/Noite-Eterna-Windows-x64.exe"
-              target="_blank" rel="noopener noreferrer">Windows (.exe)</a>
-            <p v-if="!instaladorLinuxDisponivel && !instaladorWindowsDisponivel">
-              Ainda não há instaladores publicados na release mais recente.
-            </p>
-          </template>
-        </section>
-      </div>
 
       <div v-if="sessaoEstado.erro" class="sessao-erro">
         <span>{{ sessaoEstado.erro }}</span>
