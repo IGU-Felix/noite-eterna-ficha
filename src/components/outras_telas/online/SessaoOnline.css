@@ -1,6 +1,7 @@
 * { box-sizing: border-box; }
 
 .sessao-painel {
+  --sessao-fundo: #111;
   position: fixed;
   left: 24px;
   bottom: 24px;
@@ -9,7 +10,7 @@
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  background: #111;
+  background: var(--sessao-fundo);
   border: 1px solid #333;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
   font-family: "Aubrey", system-ui;
@@ -19,7 +20,7 @@
 .sessao-barra {
   height: 32px;
   flex-shrink: 0;
-  background: #1a1a1a;
+  background: var(--sessao-fundo);
   border-bottom: 1px solid #2a2a2a;
   display: flex;
   align-items: center;
@@ -92,11 +93,73 @@
 }
 
 .sessao-corpo {
+  position: relative;
   overflow-y: auto;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.sessao-instaladores-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.82);
+}
+
+.sessao-instaladores-dialog {
+  position: relative;
+  width: min(100%, 300px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid #444;
+  background: var(--sessao-fundo);
+  color: #ddd;
+  text-align: center;
+}
+
+.sessao-instaladores-dialog h2 {
+  margin: 0;
+  color: #d9a441;
+  font-size: 15px;
+}
+
+.sessao-instaladores-dialog p {
+  margin: 0 0 4px;
+  color: #aaa;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.sessao-instaladores-fechar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border: 0;
+  background: transparent;
+  color: #999;
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.sessao-instalador-link {
+  padding: 8px 10px;
+  border: 1px solid #d9a441;
+  color: #d9a441;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.sessao-instalador-link:hover {
+  background: #d9a441;
+  color: #111;
 }
 
 .sessao-erro {
@@ -198,7 +261,7 @@
 }
 
 .sessao-input {
-  background: #0e0e0e;
+  background: var(--sessao-fundo);
   border: 1px solid #333;
   color: #eee;
   font-size: 13px;
@@ -239,20 +302,6 @@
   color: #fff;
 }
 
-.sessao-btn-iniciativa {
-  background: transparent;
-  border: 1px solid #a37bd9;
-  color: #c7a9f0;
-  font: inherit;
-  font-size: 11px;
-  padding: 7px;
-  cursor: pointer;
-}
-
-.sessao-btn-iniciativa:hover {
-  background: #2a1d3b;
-}
-
 .sessao-iniciativa-status {
   color: #aaa;
   font-size: 10px;
@@ -261,7 +310,7 @@
 
 .sessao-iniciativa-painel {
   padding: 0;
-  background: #0e0e0e;
+  background: var(--sessao-fundo);
 }
 
 .sessao-iniciativa-ajuda,
@@ -288,7 +337,7 @@
   min-height: 58px;
   padding: 5px 10px;
   border: 1px solid #292929;
-  background: #111;
+  background: var(--sessao-fundo);
   cursor: grab;
 }
 
@@ -327,7 +376,7 @@
   flex-shrink: 0;
   border-radius: 5px;
   object-fit: cover;
-  background: #282114;
+  background: var(--sessao-fundo);
 }
 
 .sessao-iniciativa-foto-vazia {
@@ -442,76 +491,6 @@
   text-transform: uppercase;
   color: #999;
   margin-top: 4px;
-}
-
-.sessao-jogadores-lista {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.sessao-jogador-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: #171717;
-  border: 1px solid #262626;
-  padding: 6px 8px;
-  font-size: 11px;
-}
-
-.sessao-online-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #4caf50;
-  flex-shrink: 0;
-}
-
-.sessao-online-dot.offline {
-  background: #555;
-}
-
-.sessao-jogador-nome {
-  flex: 1;
-  color: #eee;
-}
-
-.sessao-jogador-tag {
-  font-size: 9px;
-  color: #d9a441;
-  border: 1px solid #d9a441;
-  padding: 1px 5px;
-  text-transform: uppercase;
-}
-
-.sessao-jogador-ficha {
-  font-size: 9px;
-  color: #7fb3d9;
-}
-
-.sessao-btn-reset,
-.sessao-btn-reset-todos {
-  margin-left: auto;
-  background: transparent;
-  border: 1px solid #6f4d25;
-  color: #d9a441;
-  font: inherit;
-  font-size: 9px;
-  padding: 3px 5px;
-  cursor: pointer;
-}
-
-.sessao-btn-reset:hover,
-.sessao-btn-reset-todos:hover {
-  background: #d9a441;
-  color: #111;
-}
-
-.sessao-btn-reset-todos {
-  margin-left: 0;
-  width: 100%;
-  padding: 7px;
 }
 
 .sessao-btn-sair {

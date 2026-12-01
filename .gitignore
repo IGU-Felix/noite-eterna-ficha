@@ -30,3 +30,4 @@ dist-ssr
 bot-desktop/installer/bin
 bot-desktop/installer/publish
 bot-desktop/__pycache__
+__pycache__/

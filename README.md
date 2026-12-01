@@ -31,3 +31,15 @@ A versão local estará disponível para download diretamente pelo site hospedad
 Em breve, a intenção é tornar esse processo mais simples e acessível, permitindo que qualquer pessoa consiga instalar e utilizar a ficha sem dificuldades.
 
 O desenvolvimento de Noite Eterna continua em andamento, tanto na ficha quanto no livro de regras. A ideia é construir uma experiência cada vez mais completa para todos que desejam explorar esse mundo de escuridão.
+
+## Aplicativo desktop
+
+As releases versionadas incluem instaladores para Windows x64 e Linux amd64 (Debian, Ubuntu e derivados). Na sessão online, o mestre pode abrir **Baixar instaladores** para escolher o sistema e baixar a versão mais recente.
+
+Baixe o `.exe` para instalar no Windows. No Linux, instale o `.deb` com duplo clique ou execute `sudo apt install ./Noite-Eterna-Linux-amd64.deb`, depois inicie **Noite Eterna** pelo menu de aplicativos. O pacote Linux depende de Python 3, Tkinter, Node.js e FFmpeg; na primeira execução, cria um ambiente Python isolado na pasta do usuário. O `cloudflared` deve ser instalado separadamente para usar o acesso online.
+
+Para publicar os instaladores, crie e envie uma tag no formato `vMAJOR.MINOR.PATCH` (por exemplo, `v1.2.3`). O workflow `Build desktop releases` compila e anexa os dois arquivos à release do GitHub.
+
+A release existente usa uma tag genérica e não contém instaladores; eles serão disponibilizados após a publicação da próxima release versionada.
+
+O aplicativo verifica atualizações versionadas ao iniciar, pede confirmação antes de instalar e reinicia após uma atualização. No Linux, a instalação pede autorização do sistema. Configurações e bancos são preservados durante as atualizações.

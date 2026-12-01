@@ -182,11 +182,12 @@ watch(() => [props.importacaoPendente, fichaRef.value, props.ativaId], async ([p
 
   try {
     await nextTick()
+    if (props.importacaoPendente !== pendente || props.ativaId !== ativaId || fichaRef.value !== ficha) return
     await ficha.importarJson(pendente.arquivo)
-    emit("importacao-concluida", pendente.id)
   } catch (erro) {
     window.alert(erro.message || "Não foi possível importar a ficha.")
   }
+  emit("importacao-concluida", pendente.id)
 }, { immediate: true, flush: "post" })
 
 // 'flutuante' | 'tela-cheia' | 'minimizada'

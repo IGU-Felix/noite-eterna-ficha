@@ -181,17 +181,17 @@ function enviar() {
 
 <style scoped>
 .card-discord-overlay { position: fixed; inset: 0; z-index: 500; background: rgba(0, 0, 0, .65); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.card-discord-painel { width: min(430px, 100%); max-height: 90vh; overflow-y: auto; background: #111; border: 1px solid #333; box-shadow: 0 20px 60px #000; color: #ddd; font-family: "Aubrey", system-ui; }
+.card-discord-painel { width: min(430px, 100%); max-height: 90vh; overflow-y: auto; background: var(--sessao-fundo, #111); border: 1px solid #333; box-shadow: 0 20px 60px #000; color: #ddd; font-family: "Aubrey", system-ui; }
 .card-discord-barra { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #2a2a2a; color: #d9a441; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
 .card-discord-fechar { background: transparent; border: 1px solid #333; color: #888; font-size: 16px; cursor: pointer; }
 .card-discord-corpo { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .card-discord-ajuda { margin: 0; color: #999; font-size: 11px; line-height: 1.4; }
 .card-discord-label { display: flex; flex-direction: column; gap: 4px; color: #999; font-size: 10px; text-transform: uppercase; }
-.card-discord-input { padding: 8px; background: #0e0e0e; border: 1px solid #333; color: #eee; font: inherit; font-size: 12px; }
+.card-discord-input { padding: 8px; background: var(--sessao-fundo, #111); border: 1px solid #333; color: #eee; font: inherit; font-size: 12px; }
 .card-discord-label small { color: #8fd18f; text-transform: none; }
 .card-discord-textarea { min-height: 72px; resize: vertical; }
-.card-discord-cor { width: 48px; height: 28px; padding: 0; border: 1px solid #333; background: #0e0e0e; cursor: pointer; }
-.card-discord-preview { position: relative; padding: 12px 12px 12px 16px; background: #1b1b1b; border: 1px solid #333; overflow: hidden; }
+.card-discord-cor { width: 48px; height: 28px; padding: 0; border: 1px solid #333; background: var(--sessao-fundo, #111); cursor: pointer; }
+.card-discord-preview { position: relative; padding: 12px 12px 12px 16px; background: var(--sessao-fundo, #111); border: 1px solid #333; overflow: hidden; }
 .card-discord-preview-acento { position: absolute; inset: 0 auto 0 0; width: 4px; }
 .card-discord-preview img { display: block; width: 100%; max-height: 110px; object-fit: cover; margin-bottom: 8px; }
 .card-discord-preview strong { display: block; color: #fff; font-size: 13px; }

@@ -10,10 +10,8 @@
 
     <div class="anotacoes-acoes">
       <button @click="criarDocumento">+ Novo documento</button>
-      <button v-if="!sessaoConectada" title="importar todos os documentos salvos no banco local"
-        @click="emit('importar-banco')">
-        Importar banco
-      </button>
+      <button v-if="!sessaoConectada" @click="abrirImportacao">Importar JSON</button>
+      <input ref="inputImportacao" type="file" accept="application/json,.json" hidden @change="importarDocumento" />
     </div>
 
     <div class="anotacoes-layout">
@@ -94,12 +92,13 @@ const props = defineProps({
   sessaoConectada: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(["fechar", "atualizar", "importar-banco"])
+const emit = defineEmits(["fechar", "atualizar", "importar-json"])
 const busca = ref("")
 const documentoSelecionado = ref(null)
 const textoPostagem = ref("")
 const textareaPostagem = ref(null)
 const imagemPostagem = ref(null)
+const inputImportacao = ref(null)
 let salvamentoPendente = null
 
 const tipos = [
@@ -262,6 +261,29 @@ function gerarId() {
   return typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+function abrirImportacao() {
+  inputImportacao.value?.click()
+}
+
+async function importarDocumento(event) {
+  const input = event.target
+  const arquivo = input.files?.[0]
+  if (!arquivo) return
+
+  try {
+    const importado = JSON.parse(await arquivo.text())
+    if (importado.formato !== "noite-eterna-anotacao"
+      || !importado.dados || typeof importado.dados !== "object" || !importado.dados.id) {
+      throw new Error("O arquivo não é uma anotação válida.")
+    }
+    emit("importar-json", importado.dados)
+  } catch (erro) {
+    window.alert(erro.message || "Não foi possível importar a anotação.")
+  } finally {
+    input.value = ""
+  }
 }
 </script>
 

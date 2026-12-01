@@ -10,6 +10,7 @@ import queue
 import re
 import socket
 import subprocess
+import sys
 import threading
 import tempfile
 import urllib.error
@@ -26,6 +27,8 @@ from PIL import Image, ImageTk, UnidentifiedImageError
 
 from config import carregar_config, salvar_config
 from music_service import MusicBotService
+from updates import ReleaseUpdate, UpdateError, check_for_update, download_update, install_update
+from version import __version__
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -37,6 +40,7 @@ TRAY_ACTIVE_ICON_PATH = ICONS_DIR / "Moon_Yellow.ico"
 LOGO_PATH = ASSETS_DIR / "ne_ascii.png"
 CONFIG_LOGO_PATH = ASSETS_DIR / "config_ascii.png"
 FONT_FAMILY = "Consolas"
+CONSOLE_PROMPT = "NOITE ETERNA> "
 BACKGROUND_COLOR = "#000000"
 CARD_COLOR = "#000000"
 MUTED_COLOR = "#000000"
@@ -106,18 +110,23 @@ class BotApp:
         self._button_images: dict[str, ImageTk.PhotoImage] = {}
         self._panel_photos: list[ImageTk.PhotoImage] = []
         self._page = "home"
+        self._shutting_down = False
         self._config_window: tk.Toplevel | None = None
         self._build_ui()
         self._set_app_icon()
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         self._start_tray()
         self.root.after(100, self._process_ui_queue)
+        self.root.after(1500, self._check_for_updates)
         if self.config.get("START_MINIMIZED", "").lower() == "true":
             self.root.after(100, self._minimize_to_tray)
 
     def _resolve_font_family(self) -> str:
         available = set(tkfont.families(self.root))
-        return FONT_FAMILY if FONT_FAMILY in available else "Courier New"
+        for family in (FONT_FAMILY, "DejaVu Sans Mono", "Liberation Mono", "Courier New"):
+            if family in available:
+                return family
+        return "TkFixedFont"
 
     def _build_ui(self) -> None:
         self.style = ttk.Style(self.root)
@@ -197,7 +206,7 @@ class BotApp:
             anchor="nw", tags="page",
         )
         self.canvas.create_text(
-            10, 184, text="C:\\NOITE\\LOG> REGISTRO DA SESSAO",
+            10, 184,             text="NOITE ETERNA> REGISTRO DA SESSAO",
             fill=TEXT_COLOR, font=(self.font_family, 8),
             anchor="nw", tags="page",
         )
@@ -259,7 +268,7 @@ class BotApp:
         )
         self.log.configure(state="normal")
         if not self.log.get("1.0", "end-1c").strip():
-            self.log.insert("end", "C:\\NOITE\\LOG> ")
+            self.log.insert("end", CONSOLE_PROMPT)
         self.log.mark_set("insert", "end-1c")
         self.log.focus_set()
 
@@ -894,17 +903,23 @@ class BotApp:
     def _start_online_background(self) -> None:
         root = self._find_ficha_root()
         try:
-            build = subprocess.run(
-                ["npm.cmd", "run", "build"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
-            )
-            if build.returncode != 0:
-                raise RuntimeError("A build da ficha falhou.\n" + build.stderr[-2000:])
+            ficha_path = Path(root)
+            if not (
+                (ficha_path / ".release-prebuilt").is_file()
+                and (ficha_path / "dist" / "index.html").is_file()
+            ):
+                npm_command = "npm.cmd" if os.name == "nt" else "npm"
+                build = subprocess.run(
+                    [npm_command, "run", "build"],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                )
+                if build.returncode != 0:
+                    raise RuntimeError("A build da ficha falhou.\n" + build.stderr[-2000:])
 
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             site_environment = os.environ.copy()
@@ -1094,6 +1109,11 @@ class BotApp:
         for process in (self.tunnel_process, self.site_process):
             if process and process.poll() is None:
                 process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
         self.tunnel_process = None
         self.site_process = None
         self._pending_site_url = None
@@ -1165,7 +1185,7 @@ class BotApp:
         current = self.log.get("1.0", "end-1c")
         if current and not current.endswith("\n"):
             self.log.insert("end", "\n")
-        self.log.insert("end", f"{text}\nC:\\NOITE\\LOG> ")
+        self.log.insert("end", f"{text}\n{CONSOLE_PROMPT}")
         self.log.see("end")
         self.log.mark_set("insert", "end-1c")
         if "conectado" in text.lower():
@@ -1182,7 +1202,7 @@ class BotApp:
     def _run_console_command(self, _event: Any = None) -> str:
         """Executa um comando digitado depois do último prompt do console."""
         content = self.log.get("1.0", "end-1c")
-        command = content.rsplit("C:\\NOITE\\LOG> ", 1)[-1].strip()
+        command = content.rsplit(CONSOLE_PROMPT, 1)[-1].strip()
         if not command:
             return "break"
 
@@ -1210,7 +1230,7 @@ class BotApp:
             self._show_config()
         elif action in {"limpar", "clear"}:
             self.log.delete("1.0", "end")
-            self.log.insert("end", "C:\\NOITE\\LOG> ")
+            self.log.insert("end", CONSOLE_PROMPT)
         elif action in {"play", "skip", "loop", "stop"}:
             self._execute_music_command(action, argument)
         else:
@@ -1249,6 +1269,106 @@ class BotApp:
         if self.service and self.service.thread and self.service.thread.is_alive():
             if not messagebox.askyesno("Sair", "Parar o bot e fechar o aplicativo?"):
                 return
+            self.service.stop()
+        self._shutting_down = True
+        self._stop_online_processes()
+        if self.tray_icon:
+            self.tray_icon.stop()
+        self._instance_lock.close()
+        self.root.destroy()
+
+    def _check_for_updates(self) -> None:
+        if (
+            (not sys.platform.startswith("linux") and os.name != "nt")
+            or __version__.endswith("+dev")
+        ):
+            return
+        threading.Thread(target=self._check_for_updates_background, daemon=True).start()
+
+    def _check_for_updates_background(self) -> None:
+        try:
+            update = check_for_update(__version__)
+        except UpdateError as erro:
+            if not self._shutting_down:
+                self.root.after(
+                    0,
+                    lambda erro=erro: self._append_log(
+                        f"ERRO ao verificar atualizações: {erro}"
+                    ),
+                )
+            return
+        if update and not self._shutting_down:
+            self.root.after(0, lambda: self._prompt_for_update(update))
+
+    def _prompt_for_update(self, update: ReleaseUpdate) -> None:
+        if not messagebox.askyesno(
+            "Atualização disponível",
+            f"A versão {update.version} está disponível (versão atual: {__version__}).\n\n"
+            "Deseja baixar e instalar agora? O aplicativo será reiniciado.",
+        ):
+            self._append_log(f"Atualização {update.version} ignorada.")
+            return
+        self._append_log(f"Baixando a atualização {update.version}...")
+        threading.Thread(
+            target=self._install_update_background,
+            args=(update,),
+            daemon=True,
+        ).start()
+
+    def _install_update_background(self, update: ReleaseUpdate) -> None:
+        if os.name == "nt":
+            cache_base = Path(
+                os.environ.get(
+                    "LOCALAPPDATA",
+                    str(Path.home() / "AppData" / "Local"),
+                )
+            )
+        else:
+            cache_base = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
+        cache_root = cache_base / "noite-eterna" / "updates"
+        try:
+            package_path = download_update(update, cache_root)
+            self.root.after(
+                0,
+                lambda: self._append_log(
+                    "Solicitando autorização para instalar a atualização..."
+                ),
+            )
+            installation_directory = self._find_windows_installation_root() if os.name == "nt" else None
+            install_update(package_path, installation_directory)
+        except UpdateError as erro:
+            if not self._shutting_down:
+                self.root.after(0, lambda erro=erro: messagebox.showerror("Falha na atualização", str(erro)))
+            return
+        if not self._shutting_down:
+            self.root.after(0, lambda: self._restart_after_update(update))
+
+    def _find_windows_installation_root(self) -> Path:
+        for ancestor in BASE_DIR.parents:
+            if (ancestor / "Noite-Eterna.exe").is_file() and (ancestor / "app-auxiliar").is_dir():
+                return ancestor
+        raise UpdateError(
+            "Não foi possível localizar a pasta da instalação do Windows."
+        )
+
+    def _restart_after_update(self, update: ReleaseUpdate) -> None:
+        if sys.platform.startswith("linux"):
+            restart_script = Path("/usr/lib/noite-eterna/restart.sh")
+            try:
+                subprocess.Popen(
+                    [str(restart_script), str(os.getpid())],
+                    start_new_session=True,
+                )
+            except OSError as erro:
+                messagebox.showerror(
+                    "Atualização instalada",
+                    f"A versão {update.version} foi instalada, mas não foi possível reiniciar automaticamente: {erro}\n\n"
+                    "Feche e abra o aplicativo novamente.",
+                )
+                return
+
+        self._shutting_down = True
+        if self.service:
             self.service.stop()
         self._stop_online_processes()
         if self.tray_icon:

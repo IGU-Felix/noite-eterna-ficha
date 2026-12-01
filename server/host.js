@@ -335,34 +335,6 @@ function databaseFilePath(relativePath) {
   return resolved
 }
 
-app.get("/api/database/import", (_request, response) => {
-  try {
-    fs.mkdirSync(databaseDirectory, { recursive: true })
-    const arquivos = []
-    const visitar = pasta => {
-      for (const entrada of fs.readdirSync(pasta, { withFileTypes: true })) {
-        const caminho = path.join(pasta, entrada.name)
-        if (entrada.isDirectory()) {
-          visitar(caminho)
-        } else if (entrada.isFile() && path.extname(entrada.name).toLowerCase() === ".json") {
-          try {
-            arquivos.push({
-              caminho: path.relative(databaseDirectory, caminho).split(path.sep).join("/"),
-              dados: JSON.parse(fs.readFileSync(caminho, "utf8"))
-            })
-          } catch (error) {
-            console.warn(`Não foi possível ler ${caminho}:`, error.message)
-          }
-        }
-      }
-    }
-    visitar(databaseDirectory)
-    response.json({ raiz: databaseDirectory, arquivos })
-  } catch (error) {
-    response.status(500).json({ erro: `Não foi possível ler o banco local: ${error.message}` })
-  }
-})
-
 app.post("/api/database/save", (request, response) => {
   try {
     const destino = databaseFilePath(request.body?.caminho)

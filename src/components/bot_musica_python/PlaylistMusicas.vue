@@ -86,7 +86,9 @@
           <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="adicionarPasta">+ Pasta</button>
           <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="adicionarMusicaPrincipal">+ Música</button>
           <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="baixarPlaylistJson">Baixar JSON</button>
-          <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="importarTudoDoBanco">Importar JSON</button>
+          <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="abrirImportacao">Importar JSON</button>
+          <input ref="inputImportacao" type="file" accept="application/json,.json" hidden
+            @change="importarPlaylistJson" />
         </div>
       </div>
 
@@ -154,6 +156,7 @@ const CHAVE = "noite-eterna-playlist-mestre"
 const mensagem = ref("")
 const mensagemSaindo = ref(false)
 const enviando = ref(false)
+const inputImportacao = ref(null)
 const servidores = ref([])
 const reconectandoBot = ref(false)
 const pastasAbertas = ref(false)
@@ -251,13 +254,6 @@ watch(canalVozId, valor => localStorage.setItem("noite-eterna-playlist-canal-voz
 
 onMounted(() => {
   carregarLocais()
-  window.addEventListener("banco-dados-importado", importarMusicasDoBanco)
-  try {
-    const arquivos = JSON.parse(localStorage.getItem("noite-eterna-banco-importado") || "[]")
-    importarMusicasDoBanco({ detail: arquivos })
-  } catch {
-    // O banco será importado novamente quando o mestre clicar no botão.
-  }
   normalizarSelecao()
   setTimeout(persistirAgora, 0)
   carregarStatus()
@@ -270,49 +266,64 @@ onUnmounted(() => {
   clearTimeout(timeoutMensagem)
   clearTimeout(timeoutMensagemSaida)
   window.removeEventListener("pagehide", persistirAgora)
-  window.removeEventListener("banco-dados-importado", importarMusicasDoBanco)
   persistirAgora()
 })
 
-function importarMusicasDoBanco(evento) {
-  const arquivos = evento.detail || []
-  const importadas = arquivos
-    .filter(arquivo => String(arquivo.caminho || "").replace(/\\/g, "/").startsWith("musicas/"))
-    .flatMap(arquivo => {
-      const dados = arquivo.dados
-      if (Array.isArray(dados)) return dados
-      return Array.isArray(dados?.pastas) ? dados.pastas : []
-    })
-  if (!importadas.length) return
-  const existentes = new Set(pastas.map(pasta => pasta.id))
-  importadas.forEach((pasta, indice) => {
-    const copia = {
-      id: pasta.id || `banco-pasta-${indice}-${gerarId()}`,
-      nome: pasta.nome || "Pasta importada",
-      musicas: Array.isArray(pasta.musicas) ? pasta.musicas.map(musica => ({
-        id: musica.id || gerarId(),
-        nome: musica.nome || "Sem nome",
-        link: musica.link || "",
-        imagem: musica.imagem || "",
-        acento: musica.acento || ""
-      })) : []
-    }
-    if (!existentes.has(copia.id)) pastas.push(copia)
-  })
-  normalizarSelecao()
-  persistirAgora()
+function abrirImportacao() {
+  inputImportacao.value?.click()
 }
 
-async function importarTudoDoBanco() {
+async function importarPlaylistJson(event) {
+  const input = event.target
+  const arquivo = input.files?.[0]
+  if (!arquivo) return
+
   try {
-    const resposta = await requisitarApi("/database/import")
-    const dados = await resposta.json()
-    if (!resposta.ok) throw new Error(dados.erro || "Não foi possível importar o banco de músicas.")
-    importarMusicasDoBanco({ detail: dados.arquivos || [] })
-    mostrarMensagem("Músicas importadas do banco local.")
+    const importado = JSON.parse(await arquivo.text())
+    if (importado.formato !== "noite-eterna-playlist" || !Array.isArray(importado.pastas)) {
+      throw new Error("O arquivo não é uma playlist válida.")
+    }
+
+    const pastasImportadas = importado.pastas.map((pasta, indice) => {
+      if (!pasta || typeof pasta !== "object" || Array.isArray(pasta)) {
+        throw new Error("O arquivo contém uma pasta inválida.")
+      }
+      if (pasta.musicas !== undefined && !Array.isArray(pasta.musicas)) {
+        throw new Error("O arquivo contém uma lista de músicas inválida.")
+      }
+      return {
+        id: String(pasta.id || `importada-${indice}-${gerarId()}`),
+        nome: String(pasta.nome || "Pasta importada"),
+        musicas: (pasta.musicas || []).map(musica => {
+          if (!musica || typeof musica !== "object" || Array.isArray(musica)) {
+            throw new Error("O arquivo contém uma música inválida.")
+          }
+          return {
+            id: String(musica.id || gerarId()),
+            nome: String(musica.nome || "Sem nome"),
+            link: String(musica.link || ""),
+            imagem: String(musica.imagem || ""),
+            acento: String(musica.acento || "")
+          }
+        })
+      }
+    })
+    const existentes = new Set(pastas.map(pasta => pasta.id))
+    let quantidadeImportada = 0
+    pastasImportadas.forEach(pasta => {
+      if (existentes.has(pasta.id)) return
+      existentes.add(pasta.id)
+      pastas.push(pasta)
+      quantidadeImportada += 1
+    })
+
+    normalizarSelecao()
+    persistirAgora()
+    mostrarMensagem(`${quantidadeImportada} pasta(s) importada(s) do JSON.`)
   } catch (erro) {
-    console.error("Não foi possível importar o banco de músicas:", erro)
-    mostrarMensagem(erro.message || "Não foi possível importar o banco de músicas.")
+    mostrarMensagem(erro.message || "Não foi possível importar a playlist.")
+  } finally {
+    input.value = ""
   }
 }
 
@@ -567,7 +578,7 @@ function alternarPastas() {
   pastasAbertas.value = !pastasAbertas.value
 }
 
-defineExpose({ alternarPastas, importarTudoDoBanco })
+defineExpose({ alternarPastas })
 
 function adicionarMusica(pasta) {
   permitirPlaylistVazia = false
@@ -771,7 +782,7 @@ function alternarPausa() {
 
 <style scoped>
 .playlist-painel {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -832,21 +843,21 @@ function alternarPausa() {
 }
 
 .playlist-pasta {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 1px solid #292929;
   padding: 9px;
 }
 
 .playlist-atual,
 .playlist-gerenciador {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 1px solid #292929;
   padding: 12px;
 }
 
 .playlist-atual {
   display: flex;
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 0;
   gap: 12px;
   height: 132px;
@@ -910,7 +921,7 @@ function alternarPausa() {
 
 .playlist-capa-vazia {
   align-items: center;
-  background: #2a2416;
+  background: var(--sessao-fundo, #111);
   color: #d9a441;
   display: flex;
   font-size: 48px;
@@ -918,7 +929,7 @@ function alternarPausa() {
 }
 
 .playlist-atual-conteudo {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1033,7 +1044,7 @@ function alternarPausa() {
 
 .playlist-pastas-link {
   align-self: stretch;
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 0;
   color: #d9a441;
   cursor: pointer;
@@ -1045,7 +1056,7 @@ function alternarPausa() {
 }
 
 .playlist-musica-capa {
-  background: #0e0e0e;
+  background: var(--sessao-fundo, #111);
   object-fit: cover;
 }
 
@@ -1099,7 +1110,7 @@ function alternarPausa() {
 .playlist-pasta-nome,
 .playlist-musica input {
   min-width: 0;
-  background: #0e0e0e;
+  background: var(--sessao-fundo, #111);
   border: 1px solid #333;
   color: #eee;
   font: inherit;

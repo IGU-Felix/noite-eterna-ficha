@@ -19,8 +19,9 @@ button {
    FUNDO / CARD PRINCIPAL
 ===================================================== */
 .ficha-container {
+  --ficha-fundo: #111;
   min-height: 100%;
-  background: #111;
+  background: var(--ficha-fundo);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -32,8 +33,8 @@ button {
 .ficha {
   width: 1260px;
   max-width: 100%;
-  background: #111;
-  border: 1px solid #333;
+  background: var(--ficha-fundo);
+  border: none;
   display: grid;
   grid-template-columns: 2.35fr 1.05fr 1fr;
   gap: 14px;
@@ -54,7 +55,7 @@ button {
 .painel-insanidade,
 .atributos-container {
   border: 1px solid #2a2a2a;
-  background: #141414;
+  background: var(--ficha-fundo);
   padding: 10px 12px;
 }
 
@@ -143,7 +144,7 @@ button {
   width: 104px;
   height: 144px;
   flex-shrink: 0;
-  background: #201d1d;
+  background: var(--ficha-fundo);
   border: 4px solid #333333;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.55);
   transform: rotate(-3deg);
@@ -203,12 +204,6 @@ button {
   border-bottom-color: #444;
 }
 
-.campo-classe {
-  text-align: right;
-  color: #fff;
-  flex: 1.5;
-}
-
 .linha-raca-classe {
   display: flex;
   gap: 3px;
@@ -218,7 +213,7 @@ button {
 .select-rcs {
   flex: 1;
   min-width: 0;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   border: 1px solid #333;
   color: #ccc;
   font-size: 9px;
@@ -232,14 +227,14 @@ button {
 
 .seletor-truques {
   border: 1px dashed #3a3a3a;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   padding: 8px;
   margin-bottom: 8px;
 }
 
 .select-truque {
   width: 100%;
-  background: #111;
+  background: var(--ficha-fundo);
   border: 1px solid #333;
   color: #ddd;
   font-size: 11px;
@@ -263,7 +258,7 @@ button {
 .racial-linha {
   padding: 3px 6px;
   border: 1px solid #262626;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   margin-bottom: 3px;
   cursor: default;
 }
@@ -357,7 +352,7 @@ button {
   position: relative;
   width: 100%;
   height: 22px;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   border: 1px solid #2a2a2a;
   overflow: hidden;
   margin-top: 6px;
@@ -438,11 +433,6 @@ button {
 
 .vida-temporaria-input {
   color: #ffa600;
-}
-
-.vida-temporaria-valor {
-  color: #ffa600;
-  font-weight: bold;
 }
 
 .status-recurso-linha {
@@ -667,7 +657,7 @@ button {
 .stat-box {
   flex: 1;
   border: 1px solid #2a2a2a;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   padding: 4px 4px;
   text-align: center;
 }
@@ -785,7 +775,7 @@ button {
   width: 15px;
   height: 15px;
   border: 1px solid #666;
-  background: #111;
+  background: var(--ficha-fundo);
   cursor: pointer;
   position: relative;
 }
@@ -824,7 +814,7 @@ button {
 }
 
 .select-carga {
-  background: #111;
+  background: var(--ficha-fundo);
   border: 1px solid #444;
   font-size: 10px;
   padding: 1px 2px;
@@ -838,7 +828,7 @@ button {
 
 .carga-max-input-inline {
   width: 26px;
-  background: #111;
+  background: var(--ficha-fundo);
   border: 1px solid #444;
   color: #ccc;
   font-size: 10px;
@@ -866,7 +856,7 @@ button {
 
 .box {
   border: 1px solid #2f2f2f;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -949,36 +939,6 @@ button {
   margin-bottom: 8px;
 }
 
-.status-linha {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-bottom: 1px solid #232323;
-  padding-bottom: 3px;
-}
-
-.status-tipo {
-  width: 40%;
-  background: transparent;
-  border: none;
-  color: #ddd;
-  font-size: 12px;
-  outline: none;
-}
-
-.separador-status {
-  color: #555;
-}
-
-.status-valor {
-  flex: 1;
-  background: transparent;
-  border: none;
-  color: #d9a441;
-  font-size: 12px;
-  outline: none;
-}
-
 .status-tipo::placeholder,
 .status-valor::placeholder,
 .inventario-nome::placeholder,
@@ -1010,7 +970,7 @@ button {
   flex-shrink: 0;
   width: 26px;
   border: 1px solid #333;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1117,7 +1077,7 @@ button {
 
 .combate-item {
   border: 1px solid #232323;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   padding: 6px 8px;
 }
 
@@ -1316,7 +1276,7 @@ button {
 
 .ataque-item {
   border: 1px solid #232323;
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   padding: 8px;
 }
 
@@ -1378,7 +1338,7 @@ button {
 }
 
 .ataque-select {
-  background: #111;
+  background: var(--ficha-fundo);
   border: 1px solid #333;
   color: #ddd;
   font-size: 11px;
@@ -1403,7 +1363,7 @@ button {
 
 .ataque-modificador,
 .ataque-efeito {
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   border: 1px solid #262626;
   color: #ccc;
   font-size: 11px;
@@ -1497,7 +1457,7 @@ button {
 
 .ataque-badge {
   border: 1px solid #333;
-  background: #161616;
+  background: var(--ficha-fundo);
   color: #d9a441;
   font-size: 10px;
   padding: 2px 6px;
@@ -1519,7 +1479,7 @@ button {
 
 .status-duracao-input {
   width: 100%;
-  background: #111;
+  background: var(--ficha-fundo);
   border: 1px solid #333;
   color: #ddd;
   outline: none;
@@ -1569,26 +1529,13 @@ button {
   cursor: default;
 }
 
-.stat-requisito {
-  display: block;
-  text-align: center;
-  font-size: 7px;
-  color: #d9a441;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .tabela-acertos-tooltip {
   position: absolute;
   top: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%) translateY(4px);
   width: 320px;
-  background: #141414;
+  background: var(--ficha-fundo);
   border: 1px solid #333;
   padding: 10px;
   z-index: 50;
@@ -1604,17 +1551,6 @@ button {
   pointer-events: auto;
 }
 
-.tabela-acertos-titulo {
-  font-size: 10px;
-  color: #fff;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid #2a2a2a;
-  padding-bottom: 6px;
-  margin-bottom: 6px;
-  text-align: left;
-}
-
 .tabela-acertos-grid {
   display: grid;
   grid-template-columns: 70px 1fr;
@@ -1624,7 +1560,7 @@ button {
 }
 
 .tabela-acertos-header {
-  background: #1a1a1a;
+  background: var(--ficha-fundo);
   color: #999;
   font-size: 9px;
   text-transform: uppercase;
@@ -1634,7 +1570,7 @@ button {
 }
 
 .tabela-acertos-cel {
-  background: #0e0e0e;
+  background: var(--ficha-fundo);
   color: #ccc;
   font-size: 10px;
   line-height: 1.4;
@@ -1806,7 +1742,7 @@ button {
 
 .habilidade-select {
   width: 100%;
-  background: #111;
+  background: var(--ficha-fundo);
   border: 1px solid #333;
   color: #ccc;
   font-size: 10px;

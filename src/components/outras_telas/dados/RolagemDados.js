@@ -234,7 +234,6 @@ export default {
 
 function escolherValor(dado) {
       if (rolando.value || dado.rolandoIndividual) return
-      // Remova a primeira linha 'const entrada = ...' que estava aqui. Deixe apenas esta:
       const entrada = window.prompt("Escolha o novo valor do dado (1 a 6):", String(dado.atual || 6))
       
       if (entrada === null) return

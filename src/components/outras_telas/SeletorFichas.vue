@@ -13,10 +13,9 @@
             <h1>Fichas</h1>
           </div>
           <div class="seletor-importacoes">
-            <button class="seletor-importar" @click="abrirImportacao">Importar JSON</button>
-            <button class="seletor-importar" @click="emit('importar-banco')">Importar banco local</button>
+            <button class="seletor-importar" @click="abrirImportacao">Importar JSONs</button>
           </div>
-          <input ref="inputImportacao" type="file" accept="application/json,.json" hidden
+          <input ref="inputImportacao" type="file" accept="application/json,.json" multiple hidden
             @change="importarFicha" />
         </div>
 
@@ -29,7 +28,8 @@
         <div v-if="fichasFiltradas.length" class="seletor-lista">
           <button v-for="ficha in fichasFiltradas" :key="ficha.id" class="ficha-card"
             @click="emit('abrir', ficha.id)">
-            <img :src="ficha.imagem || icone(ficha.tipo)" :alt="ficha.tipo === 'ameaca' ? 'Ameaça' : 'Personagem'" />
+            <img :src="ficha.imagem || icone(ficha.tipo)" :class="{ 'sem-imagem': !ficha.imagem }"
+              :alt="ficha.tipo === 'ameaca' ? 'Ameaça' : 'Personagem'" />
             <span class="ficha-info">
               <small>{{ ficha.tipo === 'ameaca' ? 'Ameaça' : 'Personagem' }}</small>
               <strong>{{ ficha.nome || 'Sem nome' }}</strong>
@@ -108,17 +108,28 @@ function abrirImportacao() {
 
 async function importarFicha(event) {
   const input = event.target
-  const arquivo = input.files?.[0]
-  if (!arquivo) return
+  const arquivos = Array.from(input.files || [])
+  if (!arquivos.length) return
 
   try {
-    const dados = JSON.parse(await arquivo.text())
-    if (dados.formato !== "noite-eterna-ficha" || !dados.dados || typeof dados.dados !== "object") {
-      throw new Error("O arquivo não é uma ficha válida.")
+    const importacoes = []
+    const falhas = []
+    for (const arquivo of arquivos) {
+      try {
+        const dados = JSON.parse(await arquivo.text())
+        if (dados.formato !== "noite-eterna-ficha" || !dados.dados || typeof dados.dados !== "object") {
+          throw new Error("O arquivo não é uma ficha válida.")
+        }
+        importacoes.push({ arquivo, dados })
+      } catch (erro) {
+        falhas.push(`${arquivo.name}: ${erro.message || "Não foi possível importar a ficha."}`)
+      }
     }
-    emit("importar", { arquivo, dados })
-  } catch (erro) {
-    window.alert(erro.message || "Não foi possível importar a ficha.")
+
+    if (importacoes.length) emit("importar", importacoes)
+    if (falhas.length) {
+      window.alert(`Não foi possível importar ${falhas.length} arquivo(s):\n\n${falhas.join("\n")}`)
+    }
   } finally {
     input.value = ""
   }
@@ -271,6 +282,10 @@ async function importarFicha(event) {
   flex-shrink: 0;
   object-fit: cover;
   border: 1px solid #555;
+}
+
+.ficha-card img.sem-imagem {
+  border-color: transparent;
 }
 
 .ficha-info {

@@ -265,7 +265,6 @@ class MusicBotService:
         app.router.add_get("/api/health", self._health)
         app.router.add_post("/api/ficha/presenca", self._presence)
         app.router.add_get("/api/discord/status", self._status)
-        app.router.add_get("/api/database/import", self._import_database)
         app.router.add_post("/api/database/save", self._save_database_file)
         app.router.add_post("/api/discord/reconnect", self._reconnect)
         app.router.add_get("/api/discord/locations", self._locations)
@@ -333,26 +332,6 @@ class MusicBotService:
     async def _health(self, request: Any) -> Any:
         del request
         return self._response({"aplicativo": True, "conectado": bool(self.bot and self.bot.is_ready())})
-
-    async def _import_database(self, request: Any) -> Any:
-        if not self._authorized(request):
-            return self._response({"erro": "API não autorizada."}, 401)
-        try:
-            DATABASE_DIR.mkdir(parents=True, exist_ok=True)
-            arquivos = []
-            for caminho in sorted(DATABASE_DIR.rglob("*.json")):
-                try:
-                    dados = json.loads(caminho.read_text(encoding="utf-8"))
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as erro:
-                    self.on_log(f"AVISO: ignorando {caminho.name}: {erro}")
-                    continue
-                arquivos.append({
-                    "caminho": caminho.relative_to(DATABASE_DIR).as_posix(),
-                    "dados": dados,
-                })
-            return self._response({"raiz": str(DATABASE_DIR), "arquivos": arquivos})
-        except OSError as erro:
-            return self._response({"erro": f"Não foi possível ler o banco local: {erro}"}, 500)
 
     async def _save_database_file(self, request: Any) -> Any:
         if not self._authorized(request):

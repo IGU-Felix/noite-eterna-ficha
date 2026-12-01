@@ -1,0 +1,94 @@
+name: Build desktop releases
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build ficha frontend
+        run: |
+          npm ci
+          npm run build
+          npm prune --omit=dev
+
+      - name: Build Debian package
+        env:
+          VERSION_TAG: ${{ github.ref_name }}
+        run: sh bot-desktop/linux/build-deb.sh
+
+      - name: Upload Linux installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-installer
+          path: dist/Noite-Eterna-Linux-amd64.deb
+
+  build-windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build Windows installer
+        env:
+          VERSION_TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: |
+          $version = $env:VERSION_TAG.TrimStart('v')
+          $publishDirectory = Join-Path $env:RUNNER_TEMP "windows-installer"
+          dotnet publish bot-desktop/installer/NoiteEternaInstaller.csproj --configuration Release --runtime win-x64 --self-contained true "-p:Version=$version" --output $publishDirectory
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item (Join-Path $publishDirectory "Noite-Eterna-Instalador.exe") (Join-Path $env:GITHUB_WORKSPACE "dist/Noite-Eterna-Windows-x64.exe")
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/Noite-Eterna-Windows-x64.exe
+
+  publish-release:
+    runs-on: ubuntu-latest
+    needs: [build-deb, build-windows-installer]
+    steps:
+      - name: Download Linux installer
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-installer
+          path: installers
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: installers
+
+      - name: Publish installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$VERSION_TAG" >/dev/null 2>&1; then
+            gh release upload "$VERSION_TAG" installers/Noite-Eterna-Linux-amd64.deb installers/Noite-Eterna-Windows-x64.exe --clobber
+          else
+            gh release create "$VERSION_TAG" installers/Noite-Eterna-Linux-amd64.deb installers/Noite-Eterna-Windows-x64.exe --generate-notes
+          fi

@@ -7,14 +7,13 @@
     <MapaEditor v-if="mapaInternoAberto" @fechar="mapaInternoAberto = false" />
 
     <SeletorFichas v-if="seletorAberto" :fichas="fichasSessao" :tipo-inicial="tipoSeletor"
-      @fechar="seletorAberto = false" @abrir="abrirFichaSessao" @criar="criarFicha" @importar="importarFicha"
-      @importar-banco="importarBancoLocal" />
+      @fechar="seletorAberto = false" @abrir="abrirFichaSessao" @criar="criarFicha" @importar="importarFicha" />
 
     <Assistente v-if="assistenteAberto" @fechar="assistenteAberto = false" />
     <AnotacoesMestre v-if="anotacoesAbertas" :documentos="documentosMestre"
       :nome-usuario="sessaoEstado.nomeUsuario" :sessao-conectada="sessaoEstado.conectado"
       @fechar="anotacoesAbertas = false" @atualizar="atualizarAnotacao"
-      @importar-banco="importarBancoLocal(false)" />
+      @importar-json="importarAnotacaoJson" />
 
     <SessaoOnline v-if="sessaoAberta" :nome-personagem="nomePersonagemAtual"
       :personagem-disponivel="personagemDisponivel" :ficha-vinculada-id="primeiroPersonagemId"
@@ -33,7 +32,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from "vue"
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue"
 import Intro from "./components/Intro.vue"
 import Assistente from "./components/outras_telas/Assistente.vue"
 import AnotacoesMestre from "./components/outras_telas/AnotacoesMestre.vue"
@@ -42,7 +41,6 @@ import SeletorFichas from "./components/outras_telas/SeletorFichas.vue"
 import SessaoOnline from "./components/outras_telas/online/SessaoOnline.vue"
 import MapaMundi from "./components/mapa/MapaMundi.vue"
 import MapaEditor from "./components/mapa/MapaEditor.vue"
-import { watch } from "vue"
 import {
   sessaoEstado,
   enviarSyncFichaParaMestre,
@@ -57,6 +55,7 @@ const fichasSessao = ref([])
 const seletorAberto = ref(false)
 const tipoSeletor = ref("todas")
 const importacaoPendente = ref(null)
+let filaImportacaoFichas = []
 const assistenteAberto = ref(false)
 const sessaoAberta = ref(false)
 const mapaAberto = ref(false)
@@ -103,151 +102,93 @@ function salvarBancoLocal(caminho, dados) {
   }).catch(erro => console.warn("Não foi possível salvar no banco local:", erro))
 }
 
-async function importarBancoLocal(silencioso = false) {
-  const base = baseApiBancoLocal()
-  try {
-    const resposta = await fetch(`${base}/api/database/import`)
-    const resultado = await resposta.json()
-    if (!resposta.ok) throw new Error(resultado.erro || "Não foi possível importar o banco local.")
-    let importadas = 0
-    for (const arquivo of resultado.arquivos || []) {
-      const caminho = String(arquivo.caminho || "").replace(/\\/g, "/")
-      const dados = arquivo.dados
-      if (!dados || typeof dados !== "object") continue
-      const tipo = caminho.includes("/ameacas/") ? "ameaca"
-        : caminho.includes("/personagens/") ? "personagem" : null
-      if ((caminho.startsWith("anotacoes/") || caminho.includes("/anotacoes/"))
-        && dados.formato === "noite-eterna-anotacao"
-        && dados.dados && typeof dados.dados === "object") {
-        if (!documentosMestre.value.some(documento => documento.id === dados.dados.id)) {
-          documentosMestre.value.push({ ...dados.dados })
-        }
-        importadas += 1
-        continue
-      }
-      if (!tipo || dados.formato !== "noite-eterna-ficha" || !dados.dados) continue
-      const id = `banco-${caminho.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}`
-      const ficha = {
-        id,
-        tipo,
-        nome: dados.dados.nome || "Sem nome",
-        imagem: dados.dados.imagemAmeaca || dados.dados.imagemStatus || null,
-        minimizada: true
-      }
-      const lista = tipo === "ameaca" ? ameacasAbertas : personagensAbertos
-      if (!lista.value.some(item => item.id === id)) {
-        lista.value.push(ficha)
-        fichasSessao.value.push({ ...ficha })
-      }
-      const chave = `ficha-${id}`
-      localStorage.setItem(chave, JSON.stringify(dados.dados))
-      document.cookie = `${encodeURIComponent(`${chave}-ref`)}=localStorage; max-age=31536000; path=/; SameSite=Lax`
-      importadas += 1
-    }
-    const arquivos = resultado.arquivos || []
-    localStorage.setItem("noite-eterna-banco-importado", JSON.stringify(arquivos))
-    window.dispatchEvent(new CustomEvent("banco-dados-importado", { detail: arquivos }))
-    if (!silencioso) window.alert(`Banco local importado: ${importadas} item(ns).`)
-  } catch (erro) {
-    if (!silencioso) window.alert(erro.message || "Não foi possível importar o banco local.")
-  }
-
-  function atualizarAnotacao(anotacao) {
-    if (!anotacao?.id) return
-    if (anotacao.removido) {
-      documentosMestre.value = documentosMestre.value.filter(documento => documento.id !== anotacao.id)
-      if (sessaoEstado.papel !== "jogador") removerBancoLocal(`anotacoes/${anotacao.id}.json`)
-      sincronizarAnotacoesCampanha()
-      return
-    }
-    const existente = documentosMestre.value.find(documento => documento.id === anotacao.id)
-    if (existente) Object.assign(existente, anotacao)
-    else documentosMestre.value.push({ ...anotacao })
-    sincronizarAnotacoesCampanha()
-  }
-
-  function receberAnotacoesCampanha(evento) {
-    if (!Array.isArray(evento.detail)) return
-    if (sessaoEstado.papel === "mestre") {
-      const idsAtuais = new Set(evento.detail.map(documento => documento.id))
-      documentosMestre.value
-        .filter(documento => !idsAtuais.has(documento.id))
-        .forEach(documento => removerBancoLocal(`anotacoes/${documento.id}.json`))
-    }
-    documentosMestre.value = evento.detail.map(documento => ({ ...documento }))
-  }
-
-  function sincronizarAnotacoesCampanha() {
-    const documentos = documentosMestre.value.map(documento => ({ ...documento }))
-    if (sessaoEstado.papel === "mestre") {
-      documentos.forEach(documento => salvarBancoLocal(`anotacoes/${documento.id}.json`, {
-        formato: "noite-eterna-anotacao",
-        versao: 1,
-        exportadoEm: new Date().toISOString(),
-        dados: documento
-      }))
-      publicarAnotacoesCampanha(documentos)
-    } else if (sessaoEstado.papel === "jogador") {
-      enviarAnotacoesParaMestre(documentos)
-    } else {
-      const anotacao = documentos[documentos.length - 1]
-      if (anotacao) salvarBancoLocal(`anotacoes/${anotacao.id}.json`, {
-        formato: "noite-eterna-anotacao",
-        versao: 1,
-        exportadoEm: new Date().toISOString(),
-        dados: anotacao
-      })
-    }
-  }
-
-  watch(
-    () => [sessaoEstado.conectado, sessaoEstado.papel],
-    ([conectado, papel]) => {
-      if (!conectado) return
-      if (papel === "mestre") publicarAnotacoesCampanha(documentosMestre.value)
-      if (papel === "jogador" && sessaoEstado.anotacoesCompartilhadas.length) {
-        receberAnotacoesCampanha({ detail: sessaoEstado.anotacoesCompartilhadas })
-      }
-    },
-    { immediate: true }
-  )
-
-  watch(documentosMestre, documentos => {
-    if (sessaoEstado.conectado && sessaoEstado.papel === "mestre") {
-      publicarAnotacoesCampanha(documentos)
-    }
-  }, { deep: true })
-
-  function removerBancoLocal(caminho) {
-    const base = baseApiBancoLocal()
-    const headers = {}
-    const chave = import.meta.env.VITE_BOT_API_KEY || ""
-    if (chave) headers.Authorization = `Bearer ${chave}`
-    fetch(`${base}/api/database/delete`, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ caminho })
-    }).catch(erro => console.warn("Não foi possível remover a anotação do banco local:", erro))
-  }
-}
-
 function atualizarAnotacao(anotacao) {
   if (!anotacao?.id) return
   if (anotacao.removido) {
     documentosMestre.value = documentosMestre.value.filter(documento => documento.id !== anotacao.id)
-    removerBancoLocal(`anotacoes/${anotacao.id}.json`)
+    if (sessaoEstado.papel !== "jogador") removerBancoLocal(`anotacoes/${anotacao.id}.json`)
+    sincronizarAnotacoesCampanha()
     return
   }
   const existente = documentosMestre.value.find(documento => documento.id === anotacao.id)
   if (existente) Object.assign(existente, anotacao)
   else documentosMestre.value.push({ ...anotacao })
+  sincronizarAnotacoesCampanha()
+}
+
+function importarAnotacaoJson(anotacao) {
+  if (!anotacao?.id) return
+  const existente = documentosMestre.value.find(documento => documento.id === anotacao.id)
+  if (existente) Object.assign(existente, anotacao)
+  else documentosMestre.value.push({ ...anotacao })
+
+  if (sessaoEstado.papel === "jogador") {
+    sincronizarAnotacoesCampanha()
+    return
+  }
+
   salvarBancoLocal(`anotacoes/${anotacao.id}.json`, {
     formato: "noite-eterna-anotacao",
     versao: 1,
     exportadoEm: new Date().toISOString(),
     dados: anotacao
   })
+  if (sessaoEstado.papel === "mestre") {
+    publicarAnotacoesCampanha(documentosMestre.value)
+  }
 }
+
+function receberAnotacoesCampanha(evento) {
+  if (!Array.isArray(evento.detail)) return
+  if (sessaoEstado.papel === "mestre") {
+    const idsAtuais = new Set(evento.detail.map(documento => documento.id))
+    documentosMestre.value
+      .filter(documento => !idsAtuais.has(documento.id))
+      .forEach(documento => removerBancoLocal(`anotacoes/${documento.id}.json`))
+  }
+  documentosMestre.value = evento.detail.map(documento => ({ ...documento }))
+}
+
+function sincronizarAnotacoesCampanha() {
+  const documentos = documentosMestre.value.map(documento => ({ ...documento }))
+  if (sessaoEstado.papel === "mestre") {
+    documentos.forEach(documento => salvarBancoLocal(`anotacoes/${documento.id}.json`, {
+      formato: "noite-eterna-anotacao",
+      versao: 1,
+      exportadoEm: new Date().toISOString(),
+      dados: documento
+    }))
+    publicarAnotacoesCampanha(documentos)
+  } else if (sessaoEstado.papel === "jogador") {
+    enviarAnotacoesParaMestre(documentos)
+  } else {
+    const anotacao = documentos[documentos.length - 1]
+    if (anotacao) salvarBancoLocal(`anotacoes/${anotacao.id}.json`, {
+      formato: "noite-eterna-anotacao",
+      versao: 1,
+      exportadoEm: new Date().toISOString(),
+      dados: anotacao
+    })
+  }
+}
+
+watch(
+  () => [sessaoEstado.conectado, sessaoEstado.papel],
+  ([conectado, papel]) => {
+    if (!conectado) return
+    if (papel === "mestre") publicarAnotacoesCampanha(documentosMestre.value)
+    if (papel === "jogador" && sessaoEstado.anotacoesCompartilhadas.length) {
+      receberAnotacoesCampanha({ detail: sessaoEstado.anotacoesCompartilhadas })
+    }
+  },
+  { immediate: true }
+)
+
+watch(documentosMestre, documentos => {
+  if (sessaoEstado.conectado && sessaoEstado.papel === "mestre") {
+    publicarAnotacoesCampanha(documentos)
+  }
+}, { deep: true })
 
 function removerBancoLocal(caminho) {
   const base = baseApiBancoLocal()
@@ -285,7 +226,6 @@ function enviarPresencaFicha() {
 
 onMounted(() => {
   restaurarSessaoAoVoltar()
-  importarBancoLocal(true).catch(() => {})
   enviarPresencaFicha()
   intervaloPresencaFicha = setInterval(enviarPresencaFicha, 30_000)
   window.addEventListener("pageshow", restaurarSessaoAoVoltar)
@@ -420,22 +360,47 @@ function abrirFichaSessao(id) {
   janelaAtiva.value = id
 }
 
-function importarFicha({ arquivo, dados }) {
-  const id = gerarIdJanela()
-  const tipo = dados.tipo === "ameaca" ? "ameaca" : "personagem"
-  const ficha = {
-    id,
-    tipo,
-    nome: dados.dados.nome || "Sem nome",
-    imagem: dados.dados.imagemAmeaca || dados.dados.imagemStatus || null,
-    minimizada: false
-  }
-  const lista = tipo === "ameaca" ? ameacasAbertas : personagensAbertos
-  lista.value.push(ficha)
-  fichasSessao.value.push({ ...ficha })
+function importarFicha(importacoes) {
+  const arquivos = Array.isArray(importacoes) ? importacoes : [importacoes]
+  const novasFichas = arquivos.map(({ arquivo, dados }) => {
+    const id = gerarIdJanela()
+    const tipo = dados.tipo === "ameaca" ? "ameaca" : "personagem"
+    const ficha = {
+      id,
+      tipo,
+      nome: dados.dados.nome || "Sem nome",
+      imagem: dados.dados.imagemAmeaca || dados.dados.imagemStatus || null,
+      minimizada: true
+    }
+    const lista = tipo === "ameaca" ? ameacasAbertas : personagensAbertos
+    lista.value.push(ficha)
+    fichasSessao.value.push({ ...ficha })
+    return { id, arquivo }
+  })
+
+  if (!novasFichas.length) return
+
+  const jaImportando = Boolean(importacaoPendente.value)
+  filaImportacaoFichas.push(...novasFichas)
   seletorAberto.value = false
-  janelaAtiva.value = id
-  importacaoPendente.value = { id, arquivo }
+  if (!jaImportando) iniciarImportacaoFicha(filaImportacaoFichas.shift())
+}
+
+function iniciarImportacaoFicha(pendente) {
+  const ficha = fichasSessao.value.find(item => item.id === pendente.id)
+  const lista = ficha?.tipo === "ameaca" ? ameacasAbertas : personagensAbertos
+  const janela = lista.value.find(item => item.id === pendente.id)
+  if (janela) janela.minimizada = false
+  if (ficha) ficha.minimizada = false
+  janelaAtiva.value = pendente.id
+  importacaoPendente.value = pendente
+}
+
+function limparImportacao(id) {
+  if (importacaoPendente.value?.id !== id) return
+  importacaoPendente.value = null
+  const proxima = filaImportacaoFichas.shift()
+  if (proxima) iniciarImportacaoFicha(proxima)
 }
 
 function gerarIdJanela() {
@@ -613,10 +578,6 @@ function alternarSessao() {
 
 function alternarAnotacoes() {
   anotacoesAbertas.value = !anotacoesAbertas.value
-}
-
-function limparImportacao(id) {
-  if (importacaoPendente.value?.id === id) importacaoPendente.value = null
 }
 
 // Espelha as fichas recebidas dos jogadores (via P2P) na lista que alimenta o Seletor de Fichas

@@ -22,7 +22,7 @@ DEFAULT_CONFIG: Dict[str, str] = {
     "CLOUDFLARE_TUNNEL_NAME": "",
     "CLOUDFLARE_HOSTNAME": "",
     "SITE_ACCESS_PASSWORD": "",
-    "MINIMIZE_TO_TRAY": "true",
+    "MINIMIZE_TO_TRAY": "true" if os.name == "nt" else "false",
     "START_MINIMIZED": "false",
 }
 
