@@ -8,6 +8,7 @@ import logging
 import os
 import queue
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -903,6 +904,11 @@ class BotApp:
     def _start_online_background(self) -> None:
         root = self._find_ficha_root()
         try:
+            if not shutil.which("cloudflared"):
+                raise RuntimeError(
+                    "O cloudflared não foi encontrado. Reinstale o aplicativo "
+                    "Linux atualizado ou instale o cloudflared manualmente."
+                )
             ficha_path = Path(root)
             if not (
                 (ficha_path / ".release-prebuilt").is_file()

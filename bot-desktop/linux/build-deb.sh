@@ -40,6 +40,10 @@ cp -a "$ROOT_DIR/bot-desktop/assets/." "$APP_DIR/bot-desktop/assets/"
 cp -a "$ROOT_DIR/bot-desktop/icons/." "$APP_DIR/bot-desktop/icons/"
 printf '__version__ = "%s"\n' "$VERSION" > "$APP_DIR/bot-desktop/version.py"
 
+curl --fail --location --retry 3 \
+    --output "$PACKAGE_ROOT/usr/bin/cloudflared" \
+    "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+
 cat > "$DEBIAN_DIR/control" <<EOF
 Package: noite-eterna
 Version: $VERSION
@@ -71,6 +75,7 @@ EOF
 
 chmod 755 \
     "$PACKAGE_ROOT/usr/bin/noite-eterna" \
+    "$PACKAGE_ROOT/usr/bin/cloudflared" \
     "$PACKAGE_ROOT/usr/lib/noite-eterna/launch.sh" \
     "$PACKAGE_ROOT/usr/lib/noite-eterna/restart.sh"
 mkdir -p "$OUTPUT_DIR"

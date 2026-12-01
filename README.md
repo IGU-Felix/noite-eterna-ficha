@@ -36,7 +36,7 @@ O desenvolvimento de Noite Eterna continua em andamento, tanto na ficha quanto n
 
 As releases versionadas incluem instaladores para Windows x64 e Linux amd64 (Debian, Ubuntu e derivados). Na sessão online, o mestre pode abrir **Baixar instaladores** para escolher o sistema e baixar a versão mais recente.
 
-Baixe o `.exe` para instalar no Windows. No Linux, instale o `.deb` com duplo clique ou execute `sudo apt install ./Noite-Eterna-Linux-amd64.deb`, depois inicie **Noite Eterna** pelo menu de aplicativos. O pacote Linux depende de Python 3, Tkinter, Node.js e FFmpeg; na primeira execução, cria um ambiente Python isolado na pasta do usuário. O `cloudflared` deve ser instalado separadamente para usar o acesso online.
+Baixe o `.exe` para instalar no Windows. No Linux, instale o `.deb` com duplo clique ou execute `sudo apt install ./Noite-Eterna-Linux-amd64.deb`, depois inicie **Noite Eterna** pelo menu de aplicativos. O pacote Linux inclui o `cloudflared` para habilitar o acesso online e depende de Python 3, Tkinter, Node.js e FFmpeg; na primeira execução, cria um ambiente Python isolado na pasta do usuário.
 
 Para publicar os instaladores, crie e envie uma tag no formato `vMAJOR.MINOR.PATCH` (por exemplo, `v1.2.3`). O workflow `Build desktop releases` compila e anexa os dois arquivos à release do GitHub.
 
