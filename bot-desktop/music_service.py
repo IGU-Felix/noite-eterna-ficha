@@ -13,7 +13,9 @@ import logging
 import mimetypes
 import os
 import re
+import shlex
 import struct
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -107,6 +109,61 @@ class CrossfadeAudioSource(AudioSource):
         for source in sources:
             with contextlib.suppress(Exception):
                 source.cleanup()
+
+
+class DiagnosticAudioSource(AudioSource):
+    def __init__(self, source: Any, stderr: Any, on_log: Any) -> None:
+        self.source = source
+        self.stderr = stderr
+        self.on_log = on_log
+
+    def is_opus(self) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return self.source.read()
+
+    def cleanup(self) -> None:
+        try:
+            self.source.cleanup()
+        finally:
+            stderr = self.stderr
+            self.stderr = None
+            if stderr is not None:
+                try:
+                    stderr.flush()
+                    stderr.seek(0)
+                    output = stderr.read().decode("utf-8", errors="replace")
+                finally:
+                    stderr.close()
+                error_lines = [
+                    line for line in output.splitlines()
+                    if re.search(
+                        r"\b(error|invalid|forbidden|403|404|timed out|failed)\b",
+                        line,
+                        re.IGNORECASE,
+                    )
+                ]
+                if error_lines:
+                    details = "\n".join(error_lines[-10:])
+                    details = re.sub(r"https?://[^\s]+", "[URL]", details)
+                    self.on_log(f"ERRO no áudio/FFmpeg: {details}")
+
+
+def _format_ffmpeg_headers(headers: Any) -> str:
+    if not isinstance(headers, dict):
+        return ""
+    lines = []
+    for name, value in headers.items():
+        if (
+            isinstance(name, str)
+            and re.fullmatch(r"[A-Za-z0-9-]+", name)
+            and isinstance(value, str)
+            and "\r" not in value
+            and "\n" not in value
+        ):
+            lines.append(f"{name}: {value}\r\n")
+    return shlex.quote("".join(lines)) if lines else ""
 
 
 class MusicBotService:
@@ -889,12 +946,26 @@ class MusicBotService:
         duration = float(info.get("duration") or 0)
         if self.playback_versions.get(guild_key) != version:
             return duration
-        raw_source = discord.FFmpegPCMAudio(
-            stream_url,
-            before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
-            options="-vn",
+        before_options = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+        headers = _format_ffmpeg_headers(info.get("http_headers") if info else None)
+        if headers:
+            before_options += f" -headers {headers}"
+        stderr = tempfile.TemporaryFile()
+        try:
+            raw_source = discord.FFmpegPCMAudio(
+                stream_url,
+                before_options=before_options,
+                options="-vn",
+                stderr=stderr,
+            )
+        except BaseException:
+            stderr.close()
+            raise
+        source = DiagnosticAudioSource(
+            discord.PCMVolumeTransformer(raw_source, volume=1.0),
+            stderr,
+            self.on_log,
         )
-        source = discord.PCMVolumeTransformer(raw_source, volume=1.0)
 
         def report_player_error(error: Exception | None) -> None:
             if error is None:
