@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -11,12 +12,61 @@ using System.Windows.Forms;
 
 internal static class Program
 {
-    private const string ProjectUrl =
-        "https://codeload.github.com/IGU-Felix/noite-eterna-ficha/zip/refs/heads/main";
+    private static string ProjectVersion
+    {
+        get
+        {
+            var informationalVersion = Assembly.GetExecutingAssembly()
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                .InformationalVersion;
+            return informationalVersion?.Split('+')[0] ?? "0.0.0";
+        }
+    }
+
+    private static string ProjectUrl
+    {
+        get
+        {
+            var reference = ProjectVersion == "0.0.0"
+                ? "heads/main"
+                : "tags/v" + ProjectVersion;
+            return "https://codeload.github.com/IGU-Felix/noite-eterna-ficha/zip/refs/" + reference;
+        }
+    }
 
     [STAThread]
     private static void Main()
     {
+        var arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if (arguments.Length >= 2 &&
+            arguments[0].Equals("--update", StringComparison.OrdinalIgnoreCase))
+        {
+            var installDirectory = Path.GetFullPath(arguments[1]);
+            if (!File.Exists(Path.Combine(installDirectory, "Noite-Eterna.exe")) ||
+                !Directory.Exists(Path.Combine(installDirectory, "app-auxiliar", "bot-desktop")))
+            {
+                MessageBox.Show(
+                    "A pasta informada não contém uma instalação válida do Noite Eterna.",
+                    "Atualização do Noite Eterna", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            if (arguments.Length >= 4 &&
+                arguments[2].Equals("--wait-pid", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(arguments[3], out var processId))
+            {
+                try
+                {
+                    Process.GetProcessById(processId).WaitForExit();
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+            MainAsync(installDirectory).GetAwaiter().GetResult();
+            return;
+        }
+
         var executableName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "");
         if (executableName.Equals("Noite-Eterna", StringComparison.OrdinalIgnoreCase))
         {
@@ -28,34 +78,42 @@ internal static class Program
             UninstallApplication();
             return;
         }
-        MainAsync().GetAwaiter().GetResult();
+        MainAsync(null).GetAwaiter().GetResult();
     }
 
-    private static async Task MainAsync()
+    private static async Task MainAsync(string installDirectoryOverride)
     {
         string installDirectory = string.Empty;
+        string backupDirectory = string.Empty;
         var temporaryDirectory = Path.Combine(
             Path.GetTempPath(), "noite-eterna-install-" + Guid.NewGuid().ToString("N"));
 
         try
         {
-            using var folderDialog = new FolderBrowserDialog
+            if (installDirectoryOverride is null)
             {
-                Description = "Escolha onde os arquivos da Ficha Noite Eterna serão instalados.",
-                UseDescriptionForTitle = true,
-                SelectedPath = Environment.GetFolderPath(
-                    Environment.SpecialFolder.LocalApplicationData),
-                ShowNewFolderButton = true
-            };
+                using var folderDialog = new FolderBrowserDialog
+                {
+                    Description = "Escolha onde os arquivos da Ficha Noite Eterna serão instalados.",
+                    UseDescriptionForTitle = true,
+                    SelectedPath = Environment.GetFolderPath(
+                        Environment.SpecialFolder.LocalApplicationData),
+                    ShowNewFolderButton = true
+                };
 
-            if (folderDialog.ShowDialog() != DialogResult.OK)
-                return;
+                if (folderDialog.ShowDialog() != DialogResult.OK)
+                    return;
 
-            installDirectory = Path.GetFileName(
-                    folderDialog.SelectedPath.TrimEnd(Path.DirectorySeparatorChar))
-                .Equals("Noite-Eterna-Ficha", StringComparison.OrdinalIgnoreCase)
-                ? folderDialog.SelectedPath
-                : Path.Combine(folderDialog.SelectedPath, "Noite-Eterna-Ficha");
+                installDirectory = Path.GetFileName(
+                        folderDialog.SelectedPath.TrimEnd(Path.DirectorySeparatorChar))
+                    .Equals("Noite-Eterna-Ficha", StringComparison.OrdinalIgnoreCase)
+                    ? folderDialog.SelectedPath
+                    : Path.Combine(folderDialog.SelectedPath, "Noite-Eterna-Ficha");
+            }
+            else
+            {
+                installDirectory = installDirectoryOverride;
+            }
             Directory.CreateDirectory(temporaryDirectory);
             SetStatus($"Baixando os arquivos da ficha para:\n{installDirectory}");
 
@@ -86,7 +144,10 @@ internal static class Program
 
             var fichaDirectory = Path.Combine(installDirectory, "noite-eterna-ficha");
             var auxiliaryDirectory = Path.Combine(installDirectory, "app-auxiliar");
-            RemoveLegacyInstallation(installDirectory, fichaDirectory, auxiliaryDirectory);
+            backupDirectory = Path.Combine(installDirectory, ".noite-eterna-update-backup");
+            BackupUserData(auxiliaryDirectory, backupDirectory);
+            RemoveLegacyInstallation(
+                installDirectory, fichaDirectory, auxiliaryDirectory, backupDirectory);
             if (Directory.Exists(fichaDirectory))
                 Directory.Delete(fichaDirectory, true);
             if (Directory.Exists(auxiliaryDirectory))
@@ -96,19 +157,37 @@ internal static class Program
             CopyDirectory(projectDirectory, fichaDirectory);
             MoveDirectory(Path.Combine(fichaDirectory, "bot-desktop"),
                 Path.Combine(auxiliaryDirectory, "bot-desktop"));
+            RestoreUserData(auxiliaryDirectory, backupDirectory);
+            WriteInstalledVersion(auxiliaryDirectory);
             await InstallDependencies(fichaDirectory, auxiliaryDirectory);
             CreateEnvironmentFile(auxiliaryDirectory);
             InstallLaunchers(installDirectory, auxiliaryDirectory);
             CreateShortcut(installDirectory);
+            if (Directory.Exists(backupDirectory))
+                Directory.Delete(backupDirectory, true);
 
-            MessageBox.Show(
-                $"Instalação concluída.\n\nArquivos instalados em:\n{installDirectory}",
-                "Noite Eterna", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (installDirectoryOverride is null)
+            {
+                MessageBox.Show(
+                    $"Instalação concluída.\n\nArquivos instalados em:\n{installDirectory}",
+                    "Noite Eterna", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo(Path.Combine(installDirectory, "Noite-Eterna.exe"))
+                {
+                    WorkingDirectory = installDirectory,
+                    UseShellExecute = true
+                });
+            }
         }
         catch (Exception error)
         {
+            var backupNotice = Directory.Exists(backupDirectory)
+                ? $"\n\nOs dados existentes foram preservados em:\n{backupDirectory}"
+                : string.Empty;
             MessageBox.Show(
-                $"Erro durante a instalação:\n\n{error.Message}",
+                $"Erro durante a instalação:\n\n{error.Message}{backupNotice}",
                 "Noite Eterna", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Environment.ExitCode = 1;
         }
@@ -254,6 +333,42 @@ internal static class Program
         File.WriteAllText(target, content, Encoding.UTF8);
     }
 
+    private static void BackupUserData(string auxiliaryDirectory, string backupDirectory)
+    {
+        var oldBotDirectory = Path.Combine(auxiliaryDirectory, "bot-desktop");
+        var oldConfig = Path.Combine(oldBotDirectory, ".env");
+        if (File.Exists(oldConfig))
+        {
+            Directory.CreateDirectory(backupDirectory);
+            File.Copy(oldConfig, Path.Combine(backupDirectory, ".env"), true);
+        }
+
+        var oldDatabase = Path.Combine(oldBotDirectory, "banco de dados");
+        if (Directory.Exists(oldDatabase))
+            CopyDirectory(oldDatabase, Path.Combine(backupDirectory, "banco de dados"));
+    }
+
+    private static void RestoreUserData(string auxiliaryDirectory, string backupDirectory)
+    {
+        var botDirectory = Path.Combine(auxiliaryDirectory, "bot-desktop");
+        var savedConfig = Path.Combine(backupDirectory, ".env");
+        if (File.Exists(savedConfig))
+            File.Copy(savedConfig, Path.Combine(botDirectory, ".env"), true);
+
+        var savedDatabase = Path.Combine(backupDirectory, "banco de dados");
+        if (Directory.Exists(savedDatabase))
+            CopyDirectory(savedDatabase, Path.Combine(botDirectory, "banco de dados"));
+    }
+
+    private static void WriteInstalledVersion(string auxiliaryDirectory)
+    {
+        var versionPath = Path.Combine(auxiliaryDirectory, "bot-desktop", "version.py");
+        File.WriteAllText(
+            versionPath,
+            $"__version__ = \"{ProjectVersion}\"\n",
+            new UTF8Encoding(false));
+    }
+
     private static void InstallLaunchers(string root, string auxiliaryDirectory)
     {
         var currentExecutable = Environment.ProcessPath
@@ -303,7 +418,8 @@ internal static class Program
     private static void RemoveLegacyInstallation(
         string root,
         string fichaDirectory,
-        string auxiliaryDirectory)
+        string auxiliaryDirectory,
+        string backupDirectory)
     {
         var legacyMarker = Path.Combine(root, "package.json");
         if (!File.Exists(legacyMarker))
@@ -312,7 +428,8 @@ internal static class Program
         foreach (var directory in Directory.GetDirectories(root))
         {
             if (!PathEquals(directory, fichaDirectory) &&
-                !PathEquals(directory, auxiliaryDirectory))
+                !PathEquals(directory, auxiliaryDirectory) &&
+                !PathEquals(directory, backupDirectory))
             {
                 Directory.Delete(directory, true);
             }

@@ -297,14 +297,14 @@
             </div>
 
         </div>
+        <RolagemDados v-if="rolagemAberta"
+          :key="rolagemConfig.titulo + rolagemConfig.dados + rolagemConfig.modificador + disparadorRolagem"
+          :dados-iniciais="rolagemConfig.dados" :modificador-inicial="rolagemConfig.modificador"
+          :titulo-teste="rolagemConfig.titulo" :pericia-nome="rolagemConfig.periciaNome"
+          :auto-rolar="rolagemConfig.autoRolar" :resultado-dano="resultadoDano"
+          :valor-atributo="() => rolagemConfig.dados" :disparador-rolagem="disparadorRolagem"
+          @fechar="fecharRolagem" />
     </div>
-    <RolagemDados v-if="rolagemAberta"
-        :key="rolagemConfig.titulo + rolagemConfig.dados + rolagemConfig.modificador + disparadorRolagem"
-        :dados-iniciais="rolagemConfig.dados" :modificador-inicial="rolagemConfig.modificador"
-        :titulo-teste="rolagemConfig.titulo" :pericia-nome="rolagemConfig.periciaNome"
-        :auto-rolar="rolagemConfig.autoRolar" :resultado-dano="resultadoDano"
-        :valor-atributo="() => rolagemConfig.dados" :disparador-rolagem="disparadorRolagem"
-        @fechar="fecharRolagem" />
 </template>
 
 <script src="./FichaAmeaca.js"></script>

@@ -1,7 +1,8 @@
 <template>
   <div class="app-root">
     <Intro @entrar="abrirPersonagem" @abrir-ameaca="abrirAmeaca" @consultar="abrirAssistente"
-      @abrir-sessao="sessaoAberta = true" @abrir-mapa="mapaAberto = true" />
+      @abrir-sessao="alternarSessao" @abrir-mapa="alternarMapa"
+      @abrir-anotacoes="alternarAnotacoes" />
     <MapaMundi v-if="mapaAberto" @fechar="mapaAberto = false" @abrir-interno="abrirMapaInterno" />
     <MapaEditor v-if="mapaInternoAberto" @fechar="mapaInternoAberto = false" />
 
@@ -9,6 +10,10 @@
       @fechar="seletorAberto = false" @abrir="abrirFichaSessao" @criar="criarFicha" @importar="importarFicha" />
 
     <Assistente v-if="assistenteAberto" @fechar="assistenteAberto = false" />
+    <AnotacoesMestre v-if="anotacoesAbertas" :documentos="documentosMestre"
+      :nome-usuario="sessaoEstado.nomeUsuario" :sessao-conectada="sessaoEstado.conectado"
+      @fechar="anotacoesAbertas = false" @atualizar="atualizarAnotacao"
+      @importar-json="importarAnotacaoJson" />
 
     <SessaoOnline v-if="sessaoAberta" :nome-personagem="nomePersonagemAtual"
       :personagem-disponivel="personagemDisponivel" :ficha-vinculada-id="primeiroPersonagemId"
@@ -16,6 +21,7 @@
       @fechar="sessaoAberta = false" @abrir-ficha="abrirFichaSessao" />
 
     <FichaFlutuante v-if="todasJanelas.some(janela => !janela.minimizada) && !seletorAberto" :fichas="todasJanelas"
+      :painel-lateral-aberto="anotacoesAbertas"
       :ativa-id="janelaAtiva" :janela-em-frente-id="janelaEmFrente" :importacao-pendente="importacaoPendente"
       @selecionar="selecionarJanela" @nome-atualizado="atualizarNome" @imagem-atualizada="atualizarImagem"
       @dados-atualizados="atualizarDadosFicha"
@@ -26,16 +32,22 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from "vue"
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue"
 import Intro from "./components/Intro.vue"
 import Assistente from "./components/outras_telas/Assistente.vue"
+import AnotacoesMestre from "./components/outras_telas/AnotacoesMestre.vue"
 import FichaFlutuante from "./components/outras_telas/FichaFlutuante.vue"
 import SeletorFichas from "./components/outras_telas/SeletorFichas.vue"
 import SessaoOnline from "./components/outras_telas/online/SessaoOnline.vue"
 import MapaMundi from "./components/mapa/MapaMundi.vue"
 import MapaEditor from "./components/mapa/MapaEditor.vue"
-import { watch } from "vue"
-import { sessaoEstado, enviarSyncFichaParaMestre, restaurarSessao } from "./services/sessaoP2P.js"
+import {
+  sessaoEstado,
+  enviarSyncFichaParaMestre,
+  restaurarSessao,
+  publicarAnotacoesCampanha,
+  enviarAnotacoesParaMestre
+} from "./services/sessaoP2P.js"
 
 const personagensAbertos = ref([])
 const ameacasAbertas = ref([])
@@ -43,10 +55,13 @@ const fichasSessao = ref([])
 const seletorAberto = ref(false)
 const tipoSeletor = ref("todas")
 const importacaoPendente = ref(null)
+let filaImportacaoFichas = []
 const assistenteAberto = ref(false)
 const sessaoAberta = ref(false)
 const mapaAberto = ref(false)
 const mapaInternoAberto = ref(false)
+const anotacoesAbertas = ref(false)
+const documentosMestre = ref([])
 const janelaAtiva = ref(null)
 const janelaEmFrente = ref(null)
 let timeoutSincronizacaoIniciativa = null
@@ -55,6 +70,137 @@ const todasJanelas = computed(() => [
   ...personagensAbertos.value.map(janela => ({ ...janela, tipo: "personagem" })),
   ...ameacasAbertas.value.map(janela => ({ ...janela, tipo: "ameaca" }))
 ])
+
+const API_LOCAL = "http://127.0.0.1:3001"
+
+function baseApiLocal() {
+  const usandoServidorLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+  return (import.meta.env.VITE_BOT_API_URL || "").replace(/\/+$/, "")
+    || (usandoServidorLocal ? API_LOCAL : "")
+}
+
+function baseApiBancoLocal() {
+  // O host local e o túnel Cloudflare encaminham /api para o bot local.
+  // Em ambos os casos, uma URL relativa mantém a chamada no mesmo host da ficha.
+  if (window.location.port === "4173" || window.location.hostname !== "localhost"
+    && window.location.hostname !== "127.0.0.1") {
+    return ""
+  }
+  return baseApiLocal()
+}
+
+function salvarBancoLocal(caminho, dados) {
+  const base = baseApiBancoLocal()
+  const endpoint = `${base}/api/database/save`
+  const headers = { "Content-Type": "application/json" }
+  const chave = import.meta.env.VITE_BOT_API_KEY || ""
+  if (chave) headers.Authorization = `Bearer ${chave}`
+  fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ caminho, dados })
+  }).catch(erro => console.warn("Não foi possível salvar no banco local:", erro))
+}
+
+function atualizarAnotacao(anotacao) {
+  if (!anotacao?.id) return
+  if (anotacao.removido) {
+    documentosMestre.value = documentosMestre.value.filter(documento => documento.id !== anotacao.id)
+    if (sessaoEstado.papel !== "jogador") removerBancoLocal(`anotacoes/${anotacao.id}.json`)
+    sincronizarAnotacoesCampanha()
+    return
+  }
+  const existente = documentosMestre.value.find(documento => documento.id === anotacao.id)
+  if (existente) Object.assign(existente, anotacao)
+  else documentosMestre.value.push({ ...anotacao })
+  sincronizarAnotacoesCampanha()
+}
+
+function importarAnotacaoJson(anotacao) {
+  if (!anotacao?.id) return
+  const existente = documentosMestre.value.find(documento => documento.id === anotacao.id)
+  if (existente) Object.assign(existente, anotacao)
+  else documentosMestre.value.push({ ...anotacao })
+
+  if (sessaoEstado.papel === "jogador") {
+    sincronizarAnotacoesCampanha()
+    return
+  }
+
+  salvarBancoLocal(`anotacoes/${anotacao.id}.json`, {
+    formato: "noite-eterna-anotacao",
+    versao: 1,
+    exportadoEm: new Date().toISOString(),
+    dados: anotacao
+  })
+  if (sessaoEstado.papel === "mestre") {
+    publicarAnotacoesCampanha(documentosMestre.value)
+  }
+}
+
+function receberAnotacoesCampanha(evento) {
+  if (!Array.isArray(evento.detail)) return
+  if (sessaoEstado.papel === "mestre") {
+    const idsAtuais = new Set(evento.detail.map(documento => documento.id))
+    documentosMestre.value
+      .filter(documento => !idsAtuais.has(documento.id))
+      .forEach(documento => removerBancoLocal(`anotacoes/${documento.id}.json`))
+  }
+  documentosMestre.value = evento.detail.map(documento => ({ ...documento }))
+}
+
+function sincronizarAnotacoesCampanha() {
+  const documentos = documentosMestre.value.map(documento => ({ ...documento }))
+  if (sessaoEstado.papel === "mestre") {
+    documentos.forEach(documento => salvarBancoLocal(`anotacoes/${documento.id}.json`, {
+      formato: "noite-eterna-anotacao",
+      versao: 1,
+      exportadoEm: new Date().toISOString(),
+      dados: documento
+    }))
+    publicarAnotacoesCampanha(documentos)
+  } else if (sessaoEstado.papel === "jogador") {
+    enviarAnotacoesParaMestre(documentos)
+  } else {
+    const anotacao = documentos[documentos.length - 1]
+    if (anotacao) salvarBancoLocal(`anotacoes/${anotacao.id}.json`, {
+      formato: "noite-eterna-anotacao",
+      versao: 1,
+      exportadoEm: new Date().toISOString(),
+      dados: anotacao
+    })
+  }
+}
+
+watch(
+  () => [sessaoEstado.conectado, sessaoEstado.papel],
+  ([conectado, papel]) => {
+    if (!conectado) return
+    if (papel === "mestre") publicarAnotacoesCampanha(documentosMestre.value)
+    if (papel === "jogador" && sessaoEstado.anotacoesCompartilhadas.length) {
+      receberAnotacoesCampanha({ detail: sessaoEstado.anotacoesCompartilhadas })
+    }
+  },
+  { immediate: true }
+)
+
+watch(documentosMestre, documentos => {
+  if (sessaoEstado.conectado && sessaoEstado.papel === "mestre") {
+    publicarAnotacoesCampanha(documentos)
+  }
+}, { deep: true })
+
+function removerBancoLocal(caminho) {
+  const base = baseApiBancoLocal()
+  const headers = {}
+  const chave = import.meta.env.VITE_BOT_API_KEY || ""
+  if (chave) headers.Authorization = `Bearer ${chave}`
+  fetch(`${base}/api/database/delete`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ caminho })
+  }).catch(erro => console.warn("Não foi possível remover a anotação do banco local:", erro))
+}
 
 function restaurarSessaoAoVoltar() {
   restaurarSessao()
@@ -84,6 +230,7 @@ onMounted(() => {
   intervaloPresencaFicha = setInterval(enviarPresencaFicha, 30_000)
   window.addEventListener("pageshow", restaurarSessaoAoVoltar)
   document.addEventListener("visibilitychange", restaurarSessaoAoVoltar)
+  window.addEventListener("sessao-anotacoes-atualizadas", receberAnotacoesCampanha)
 })
 
 onBeforeUnmount(() => {
@@ -91,6 +238,7 @@ onBeforeUnmount(() => {
   clearTimeout(timeoutSincronizacaoIniciativa)
   window.removeEventListener("pageshow", restaurarSessaoAoVoltar)
   document.removeEventListener("visibilitychange", restaurarSessaoAoVoltar)
+  window.removeEventListener("sessao-anotacoes-atualizadas", receberAnotacoesCampanha)
 })
 const nomePersonagemAtual = computed(() => {
   const ativa = todasJanelas.value.find(janela => janela.id === janelaAtiva.value)
@@ -149,7 +297,19 @@ function abrirMapaInterno() {
   mapaInternoAberto.value = true
 }
 
+function alternarMapa() {
+  if (mapaInternoAberto.value) {
+    mapaInternoAberto.value = false
+    return
+  }
+  mapaAberto.value = !mapaAberto.value
+}
+
 function abrirPersonagem() {
+  if (seletorAberto.value && tipoSeletor.value === "personagem") {
+    seletorAberto.value = false
+    return
+  }
   abrirSeletor("personagem")
 }
 
@@ -162,6 +322,10 @@ function criarPersonagem() {
 }
 
 function abrirAmeaca() {
+  if (seletorAberto.value && tipoSeletor.value === "ameaca") {
+    seletorAberto.value = false
+    return
+  }
   abrirSeletor("ameaca")
 }
 
@@ -196,22 +360,47 @@ function abrirFichaSessao(id) {
   janelaAtiva.value = id
 }
 
-function importarFicha({ arquivo, dados }) {
-  const id = gerarIdJanela()
-  const tipo = dados.tipo === "ameaca" ? "ameaca" : "personagem"
-  const ficha = {
-    id,
-    tipo,
-    nome: dados.dados.nome || "Sem nome",
-    imagem: dados.dados.imagemAmeaca || dados.dados.imagemStatus || null,
-    minimizada: false
-  }
-  const lista = tipo === "ameaca" ? ameacasAbertas : personagensAbertos
-  lista.value.push(ficha)
-  fichasSessao.value.push({ ...ficha })
+function importarFicha(importacoes) {
+  const arquivos = Array.isArray(importacoes) ? importacoes : [importacoes]
+  const novasFichas = arquivos.map(({ arquivo, dados }) => {
+    const id = gerarIdJanela()
+    const tipo = dados.tipo === "ameaca" ? "ameaca" : "personagem"
+    const ficha = {
+      id,
+      tipo,
+      nome: dados.dados.nome || "Sem nome",
+      imagem: dados.dados.imagemAmeaca || dados.dados.imagemStatus || null,
+      minimizada: true
+    }
+    const lista = tipo === "ameaca" ? ameacasAbertas : personagensAbertos
+    lista.value.push(ficha)
+    fichasSessao.value.push({ ...ficha })
+    return { id, arquivo }
+  })
+
+  if (!novasFichas.length) return
+
+  const jaImportando = Boolean(importacaoPendente.value)
+  filaImportacaoFichas.push(...novasFichas)
   seletorAberto.value = false
-  janelaAtiva.value = id
-  importacaoPendente.value = { id, arquivo }
+  if (!jaImportando) iniciarImportacaoFicha(filaImportacaoFichas.shift())
+}
+
+function iniciarImportacaoFicha(pendente) {
+  const ficha = fichasSessao.value.find(item => item.id === pendente.id)
+  const lista = ficha?.tipo === "ameaca" ? ameacasAbertas : personagensAbertos
+  const janela = lista.value.find(item => item.id === pendente.id)
+  if (janela) janela.minimizada = false
+  if (ficha) ficha.minimizada = false
+  janelaAtiva.value = pendente.id
+  importacaoPendente.value = pendente
+}
+
+function limparImportacao(id) {
+  if (importacaoPendente.value?.id !== id) return
+  importacaoPendente.value = null
+  const proxima = filaImportacaoFichas.shift()
+  if (proxima) iniciarImportacaoFicha(proxima)
 }
 
 function gerarIdJanela() {
@@ -255,6 +444,14 @@ function atualizarNome(id, nome) {
 function atualizarDadosFicha(id, dados) {
   const ficha = fichasSessao.value.find(item => item.id === id)
   if (ficha) ficha.dados = dados
+  const tipo = encontrarJanela(id)?.tipo || ficha?.tipo || "personagem"
+  salvarBancoLocal(`fichas/${tipo === "ameaca" ? "ameacas" : "personagens"}/${id}.json`, {
+    formato: "noite-eterna-ficha",
+    versao: 1,
+    tipo,
+    exportadoEm: new Date().toISOString(),
+    dados
+  })
   sincronizarParticipantesComBot()
 }
 
@@ -372,11 +569,15 @@ function selecionarOutraJanela(idFechada) {
 }
 
 function abrirAssistente() {
-  assistenteAberto.value = true
+  assistenteAberto.value = !assistenteAberto.value
 }
 
-function limparImportacao(id) {
-  if (importacaoPendente.value?.id === id) importacaoPendente.value = null
+function alternarSessao() {
+  sessaoAberta.value = !sessaoAberta.value
+}
+
+function alternarAnotacoes() {
+  anotacoesAbertas.value = !anotacoesAbertas.value
 }
 
 // Espelha as fichas recebidas dos jogadores (via P2P) na lista que alimenta o Seletor de Fichas

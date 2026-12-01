@@ -27,10 +27,10 @@
 
     <div
       class="playlist-atual"
-      :style="{ '--playlist-acento': musicaAtual?.acento || '#d9a441' }"
+      :style="{ '--playlist-acento': musicaExibida?.acento || '#d9a441' }"
     >
       <div class="playlist-atual-capa">
-        <img v-if="musicaAtual?.imagem" :src="musicaAtual.imagem" :alt="`Capa de ${musicaAtual.nome}`" />
+        <img v-if="musicaExibida?.imagem" :src="musicaExibida.imagem" :alt="`Capa de ${musicaExibida.nome}`" />
         <div v-else class="playlist-capa-vazia">♪</div>
       </div>
       <div
@@ -40,8 +40,8 @@
         <div class="playlist-atual-cabecalho">
           <div>
             <span class="playlist-kicker">Noite Real da Música</span>
-            <strong>{{ musicaAtual?.nome || "Nenhuma música selecionada" }}</strong>
-            <small>[{{ pastaAtual?.nome || "Pastas" }}]</small>
+            <strong>{{ musicaExibida?.nome || "Nenhuma música selecionada" }}</strong>
+            <small>[{{ pastaExibida?.nome || "Pastas" }}]</small>
           </div>
           <span class="playlist-fechar">×</span>
         </div>
@@ -50,12 +50,19 @@
             type="button"
             class="playlist-btn playlist-btn-controle"
             @click="alternarPausa"
-            :disabled="!musicaAtual?.link || enviando"
+            :disabled="!musicaExibida?.link || enviando"
             :aria-label="playlistTocando ? 'Pausar música' : 'Continuar música'"
           >
             <img :src="playlistTocando ? pauseIcon : playIcon" alt="" />
           </button>
-          <button type="button" class="playlist-btn playlist-btn-controle" @click="enviarComando(musicaAtual?.link, 'play')" :disabled="!musicaAtual?.link || enviando" aria-label="Repetir música">
+          <button
+            type="button"
+            class="playlist-btn playlist-btn-controle playlist-btn-loop"
+            :class="{ 'playlist-loop-ativo': loopAtivo }"
+            @click="alternarLoop"
+            :disabled="!musicaExibida?.link || enviando"
+            :aria-label="loopAtivo ? 'Desativar loop' : 'Ativar loop'"
+          >
             <img :src="loopIcon" alt="" />
           </button>
           <div
@@ -78,6 +85,10 @@
         <div class="playlist-cabecalho-acoes">
           <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="adicionarPasta">+ Pasta</button>
           <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="adicionarMusicaPrincipal">+ Música</button>
+          <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="baixarPlaylistJson">Baixar JSON</button>
+          <button type="button" class="playlist-btn playlist-btn-principal" @click.stop="abrirImportacao">Importar JSON</button>
+          <input ref="inputImportacao" type="file" accept="application/json,.json" hidden
+            @change="importarPlaylistJson" />
         </div>
       </div>
 
@@ -103,9 +114,16 @@
             </div>
             <div class="playlist-musica-acoes">
               <button type="button" class="playlist-btn playlist-btn-controle" @click.stop="selecionarMusica(pasta, musica)" :disabled="!musica.link || enviando" aria-label="Reproduzir música">
-                <img :src="musicaAtual?.id === musica.id && playlistTocando ? pauseIcon : playIcon" alt="" />
+                <img :src="musicaTocando?.id === musica.id && playlistTocando ? pauseIcon : playIcon" alt="" />
               </button>
-              <button type="button" class="playlist-btn playlist-btn-controle" @click.stop="selecionarMusica(pasta, musica)" :disabled="!musica.link || enviando" aria-label="Repetir música">
+              <button
+                type="button"
+                class="playlist-btn playlist-btn-controle playlist-btn-loop"
+                :class="{ 'playlist-loop-ativo': musicaTocando?.id === musica.id && loopAtivo }"
+                @click.stop="alternarLoopMusica(pasta, musica)"
+                :disabled="!musica.link || enviando"
+                aria-label="Ativar loop da música"
+              >
                 <img :src="loopIcon" alt="" />
               </button>
               <div class="playlist-progresso"><span></span></div>
@@ -138,6 +156,7 @@ const CHAVE = "noite-eterna-playlist-mestre"
 const mensagem = ref("")
 const mensagemSaindo = ref(false)
 const enviando = ref(false)
+const inputImportacao = ref(null)
 const servidores = ref([])
 const reconectandoBot = ref(false)
 const pastasAbertas = ref(false)
@@ -146,7 +165,8 @@ const pastaAtualId = ref(localStorage.getItem("noite-eterna-playlist-pasta-atual
 const musicaAtualId = ref(localStorage.getItem("noite-eterna-playlist-musica-atual") || "")
 const servidorId = ref(localStorage.getItem("noite-eterna-playlist-servidor") || "")
 const canalVozId = ref(localStorage.getItem("noite-eterna-playlist-canal-voz") || "")
-const progresso = ref({ decorrido: 0, duracao: 0, reproduzindo: false, pausada: false })
+const progresso = ref({ atual: "", decorrido: 0, duracao: 0, reproduzindo: false, pausada: false })
+const loopAtivo = ref(false)
 const brilhoAtivo = ref(false)
 let intervaloStatus = null
 let timeoutMensagem = null
@@ -210,6 +230,16 @@ const musicaAtual = computed(() => {
   if (!pasta) return null
   return pasta.musicas.find(musica => musica.id === musicaAtualId.value) || pasta.musicas[0] || null
 })
+const musicaTocando = computed(() => {
+  const link = progresso.value.atual
+  if (!link) return null
+  return pastas.flatMap(pasta => pasta.musicas).find(musica => musica.link === link) || null
+})
+const musicaExibida = computed(() => musicaTocando.value || musicaAtual.value)
+const pastaExibida = computed(() => (
+  pastas.find(pasta => pasta.musicas.some(musica => musica.id === musicaExibida.value?.id))
+  || pastaAtual.value
+))
 const playlistTocando = computed(() => progresso.value.reproduzindo === true)
 
 watch(pastas, () => {
@@ -225,6 +255,7 @@ watch(canalVozId, valor => localStorage.setItem("noite-eterna-playlist-canal-voz
 onMounted(() => {
   carregarLocais()
   normalizarSelecao()
+  setTimeout(persistirAgora, 0)
   carregarStatus()
   intervaloStatus = setInterval(carregarStatus, 1000)
   window.addEventListener("pagehide", persistirAgora)
@@ -237,6 +268,89 @@ onUnmounted(() => {
   window.removeEventListener("pagehide", persistirAgora)
   persistirAgora()
 })
+
+function abrirImportacao() {
+  inputImportacao.value?.click()
+}
+
+async function importarPlaylistJson(event) {
+  const input = event.target
+  const arquivo = input.files?.[0]
+  if (!arquivo) return
+
+  try {
+    const importado = JSON.parse(await arquivo.text())
+    if (importado.formato !== "noite-eterna-playlist" || !Array.isArray(importado.pastas)) {
+      throw new Error("O arquivo não é uma playlist válida.")
+    }
+
+    const pastasImportadas = importado.pastas.map((pasta, indice) => {
+      if (!pasta || typeof pasta !== "object" || Array.isArray(pasta)) {
+        throw new Error("O arquivo contém uma pasta inválida.")
+      }
+      if (pasta.musicas !== undefined && !Array.isArray(pasta.musicas)) {
+        throw new Error("O arquivo contém uma lista de músicas inválida.")
+      }
+      return {
+        id: String(pasta.id || `importada-${indice}-${gerarId()}`),
+        nome: String(pasta.nome || "Pasta importada"),
+        musicas: (pasta.musicas || []).map(musica => {
+          if (!musica || typeof musica !== "object" || Array.isArray(musica)) {
+            throw new Error("O arquivo contém uma música inválida.")
+          }
+          return {
+            id: String(musica.id || gerarId()),
+            nome: String(musica.nome || "Sem nome"),
+            link: String(musica.link || ""),
+            imagem: String(musica.imagem || ""),
+            acento: String(musica.acento || "")
+          }
+        })
+      }
+    })
+    const existentes = new Set(pastas.map(pasta => pasta.id))
+    let quantidadeImportada = 0
+    pastasImportadas.forEach(pasta => {
+      if (existentes.has(pasta.id)) return
+      existentes.add(pasta.id)
+      pastas.push(pasta)
+      quantidadeImportada += 1
+    })
+
+    normalizarSelecao()
+    persistirAgora()
+    mostrarMensagem(`${quantidadeImportada} pasta(s) importada(s) do JSON.`)
+  } catch (erro) {
+    mostrarMensagem(erro.message || "Não foi possível importar a playlist.")
+  } finally {
+    input.value = ""
+  }
+}
+
+function baixarPlaylistJson() {
+  const dados = pastas.map(pasta => ({
+    id: pasta.id,
+    nome: pasta.nome,
+    musicas: pasta.musicas.map(musica => ({
+      id: musica.id,
+      nome: musica.nome,
+      link: musica.link,
+      imagem: musica.imagem,
+      acento: musica.acento
+    }))
+  }))
+  const conteudo = JSON.stringify({
+    formato: "noite-eterna-playlist",
+    versao: 1,
+    pastas: dados
+  }, null, 2)
+  const url = URL.createObjectURL(new Blob([conteudo], { type: "application/json" }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = "playlist.json"
+  link.click()
+  URL.revokeObjectURL(url)
+}
 
 async function requisitarApi(caminho, opcoes = {}) {
   const usandoServidorLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname)
@@ -339,11 +453,13 @@ async function carregarStatus() {
     if (!resposta.ok) return
     const dados = await resposta.json()
     progresso.value = {
+      atual: typeof dados.atual === "string" ? dados.atual : "",
       decorrido: Number(dados.decorrido) || 0,
       duracao: Number(dados.duracao) || 0,
       reproduzindo: dados.reproduzindo === true,
       pausada: dados.pausada === true
     }
+    loopAtivo.value = dados.loop === true
     if (dados.reproduzindo === true) {
       brilhoAtivo.value = true
       ultimoPlaySolicitado = 0
@@ -408,10 +524,31 @@ function persistirAgora() {
     if (localStorage.getItem(CHAVE) !== conteudo) {
       throw new Error("O navegador não confirmou o salvamento da playlist.")
     }
+    salvarPlaylistNoBanco(dados)
     permitirPlaylistVazia = false
   } catch (erro) {
     console.error("Não foi possível salvar a playlist localmente:", erro)
     mostrarMensagem("Não foi possível salvar a playlist neste navegador.")
+  }
+
+  function salvarPlaylistNoBanco(dados) {
+    const usandoServidorLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+    const base = API_CONFIGURADA || (usandoServidorLocal ? API_LOCAL : "")
+    const headers = { "Content-Type": "application/json" }
+    if (CHAVE_API_BOT) headers.Authorization = `Bearer ${CHAVE_API_BOT}`
+    fetch(`${base}/api/database/save`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        caminho: "musicas/playlist.json",
+        dados: { formato: "noite-eterna-playlist", versao: 1, pastas: dados }
+      })
+    }).then(async resposta => {
+      if (!resposta.ok) {
+        const resultado = await resposta.json().catch(() => ({}))
+        throw new Error(resultado.erro || `Servidor respondeu HTTP ${resposta.status}.`)
+      }
+    }).catch(erro => console.warn("Não foi possível salvar a playlist no banco local:", erro))
   }
 }
 
@@ -471,6 +608,17 @@ async function selecionarMusica(pasta, musica) {
   musicaAtualId.value = musica.id
   await atualizarCapa(musica)
   await enviarComando(musica.link, "play")
+}
+
+async function alternarLoop() {
+  await enviarComando("", "loop")
+}
+
+async function alternarLoopMusica(pasta, musica) {
+  if (musicaAtual.value?.id !== musica.id) {
+    await selecionarMusica(pasta, musica)
+  }
+  await alternarLoop()
 }
 
 function extrairYoutubeId(link) {
@@ -578,6 +726,7 @@ async function enviarComando(link = "", acao = "play") {
   if ((acao === "play" && !link) || enviando.value) return
   enviando.value = true
   if (acao === "play") {
+    loopAtivo.value = false
     brilhoAtivo.value = true
     ultimoPlaySolicitado = Date.now()
     progresso.value.reproduzindo = true
@@ -603,6 +752,9 @@ async function enviarComando(link = "", acao = "play") {
     const resultado = await resposta.json().catch(() => ({}))
     if (!resposta.ok) throw new Error(resultado.erro || "Não foi possível enviar o comando.")
     if (acao === "stop") brilhoAtivo.value = false
+    if (acao === "loop" && typeof resultado.loop === "boolean") {
+      loopAtivo.value = resultado.loop
+    }
     mostrarMensagem(resultado.iniciando ? "Música sendo carregada..." : "Comando enviado ao Discord.")
     await carregarStatus()
   } catch (erro) {
@@ -624,13 +776,13 @@ function alternarPausa() {
     enviarComando("", "resume")
     return
   }
-  enviarComando(musicaAtual.value?.link || "", "play")
+  enviarComando(musicaExibida.value?.link || "", "play")
 }
 </script>
 
 <style scoped>
 .playlist-painel {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -691,21 +843,21 @@ function alternarPausa() {
 }
 
 .playlist-pasta {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 1px solid #292929;
   padding: 9px;
 }
 
 .playlist-atual,
 .playlist-gerenciador {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 1px solid #292929;
   padding: 12px;
 }
 
 .playlist-atual {
   display: flex;
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 0;
   gap: 12px;
   height: 132px;
@@ -769,7 +921,7 @@ function alternarPausa() {
 
 .playlist-capa-vazia {
   align-items: center;
-  background: #2a2416;
+  background: var(--sessao-fundo, #111);
   color: #d9a441;
   display: flex;
   font-size: 48px;
@@ -777,7 +929,7 @@ function alternarPausa() {
 }
 
 .playlist-atual-conteudo {
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -857,6 +1009,17 @@ function alternarPausa() {
   width: 34px;
 }
 
+.playlist-btn-loop {
+  border-radius: 50%;
+  transition: box-shadow .25s ease, border-color .25s ease, filter .25s ease;
+}
+
+.playlist-loop-ativo {
+  border-color: var(--playlist-acento);
+  box-shadow: 0 0 8px 2px var(--playlist-acento), 0 0 18px 4px color-mix(in srgb, var(--playlist-acento) 55%, transparent);
+  filter: brightness(1.25);
+}
+
 .playlist-progresso {
   background: #777;
   flex: 1;
@@ -881,7 +1044,7 @@ function alternarPausa() {
 
 .playlist-pastas-link {
   align-self: stretch;
-  background: #111111;
+  background: var(--sessao-fundo, #111);
   border: 0;
   color: #d9a441;
   cursor: pointer;
@@ -893,7 +1056,7 @@ function alternarPausa() {
 }
 
 .playlist-musica-capa {
-  background: #0e0e0e;
+  background: var(--sessao-fundo, #111);
   object-fit: cover;
 }
 
@@ -947,7 +1110,7 @@ function alternarPausa() {
 .playlist-pasta-nome,
 .playlist-musica input {
   min-width: 0;
-  background: #0e0e0e;
+  background: var(--sessao-fundo, #111);
   border: 1px solid #333;
   color: #eee;
   font: inherit;
