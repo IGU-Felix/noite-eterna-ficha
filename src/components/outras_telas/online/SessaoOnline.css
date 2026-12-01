@@ -50,6 +50,32 @@
   justify-content: center;
 }
 
+.sessao-acoes-barra {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sessao-download {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #333;
+  background: transparent;
+  color: #d9a441;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sessao-download:hover {
+  border-color: #d9a441;
+  background: #2a2112;
+}
+
 .sessao-ferramentas-mestre {
   margin-left: auto;
   display: flex;
@@ -99,6 +125,70 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.sessao-instaladores-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.82);
+  font-family: "Aubrey", system-ui;
+}
+
+.sessao-instaladores-dialog {
+  position: relative;
+  width: min(100%, 300px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid #444;
+  background: var(--sessao-fundo);
+  color: #ddd;
+  text-align: center;
+}
+
+.sessao-instaladores-dialog h2 {
+  margin: 0;
+  color: #d9a441;
+  font-size: 15px;
+}
+
+.sessao-instaladores-dialog p {
+  margin: 0 0 4px;
+  color: #aaa;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sessao-instaladores-fechar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border: 0;
+  background: transparent;
+  color: #999;
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.sessao-instalador-link,
+.sessao-instaladores-release {
+  padding: 8px 10px;
+  border: 1px solid #d9a441;
+  color: #d9a441;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.sessao-instalador-link:hover,
+.sessao-instaladores-release:hover {
+  background: #d9a441;
+  color: #111;
 }
 
 .sessao-erro {

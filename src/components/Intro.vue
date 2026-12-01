@@ -33,43 +33,10 @@
                         <button class="intro-icone" title="Sessão Online" @click.stop="abrirSessao">
                             <img src="/buttons/dm-bnt.svg" alt="Sessão Online" />
                         </button>
-                        <button class="intro-icone intro-download" title="Baixar instaladores"
-                            aria-label="Baixar instaladores" @click.stop="abrirInstaladores">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v4h16v-4" />
-                            </svg>
-                        </button>
                     </div>
                 </div>
             </Teleport>
         </div>
-
-        <Teleport to="body">
-            <div v-if="instaladoresAbertos" class="intro-instaladores-overlay" @click.self="instaladoresAbertos = false">
-                <section class="intro-instaladores-dialog" role="dialog" aria-modal="true"
-                    aria-labelledby="intro-instaladores-titulo">
-                    <button class="intro-instaladores-fechar" title="Fechar" aria-label="Fechar"
-                        @click="instaladoresAbertos = false">×</button>
-                    <h2 id="intro-instaladores-titulo">Baixar Noite Eterna</h2>
-                    <p v-if="instaladoresCarregando">Verificando instaladores disponíveis...</p>
-                    <p v-else-if="instaladoresErro">{{ instaladoresErro }}</p>
-                    <template v-else-if="instaladoresCarregados">
-                        <a v-if="instaladorLinuxDisponivel" class="intro-instalador-link"
-                            href="https://github.com/IGU-Felix/noite-eterna-ficha/releases/latest/download/Noite-Eterna-Linux-amd64.deb"
-                            target="_blank" rel="noopener noreferrer">Linux (.deb)</a>
-                        <a v-if="instaladorWindowsDisponivel" class="intro-instalador-link"
-                            href="https://github.com/IGU-Felix/noite-eterna-ficha/releases/latest/download/Noite-Eterna-Windows-x64.exe"
-                            target="_blank" rel="noopener noreferrer">Windows (.exe)</a>
-                        <template v-if="!instaladorLinuxDisponivel && !instaladorWindowsDisponivel">
-                            <p>Os instaladores ainda não foram publicados.</p>
-                            <a class="intro-instaladores-release"
-                                href="https://github.com/IGU-Felix/noite-eterna-ficha/releases/latest"
-                                target="_blank" rel="noopener noreferrer">Ver releases no GitHub</a>
-                        </template>
-                    </template>
-                </section>
-            </div>
-        </Teleport>
 
     </div>
 </template>
@@ -79,12 +46,6 @@ import { ref, onMounted } from "vue"
 
 const emit = defineEmits(["entrar", "abrir-ameaca", "consultar", "abrir-sessao", "abrir-mapa", "abrir-anotacoes"])
 const mostrarDica = ref(false)
-const instaladoresAbertos = ref(false)
-const instaladoresCarregando = ref(false)
-const instaladoresCarregados = ref(false)
-const instaladoresErro = ref("")
-const instaladorLinuxDisponivel = ref(false)
-const instaladorWindowsDisponivel = ref(false)
 
 function abrirMapa() {
   emit("abrir-mapa")
@@ -100,40 +61,6 @@ function abrirAmeaca() {
 
 function abrirSessao() {
   emit("abrir-sessao")
-}
-
-async function abrirInstaladores() {
-    instaladoresAbertos.value = true
-    instaladoresCarregados.value = false
-    instaladoresCarregando.value = true
-    instaladoresErro.value = ""
-
-    try {
-        const response = await fetch(
-            "https://api.github.com/repos/IGU-Felix/noite-eterna-ficha/releases/latest",
-            { headers: { Accept: "application/vnd.github+json" } }
-        )
-        if (!response.ok) {
-            throw new Error(`O GitHub respondeu com status ${response.status}.`)
-        }
-
-        const release = await response.json()
-        const tagValida = /^v\d+\.\d+\.\d+$/.test(release.tag_name || "")
-        const assets = Array.isArray(release.assets) ? release.assets : []
-        const nomes = new Set(
-            assets
-                .filter(asset => asset && typeof asset.name === "string")
-                .map(asset => asset.name)
-        )
-        instaladorLinuxDisponivel.value = tagValida && nomes.has("Noite-Eterna-Linux-amd64.deb")
-        instaladorWindowsDisponivel.value = tagValida && nomes.has("Noite-Eterna-Windows-x64.exe")
-        instaladoresCarregados.value = true
-    } catch (erro) {
-        const detalhe = erro instanceof Error ? erro.message : String(erro)
-        instaladoresErro.value = `Não foi possível consultar os instaladores. ${detalhe}`
-    } finally {
-        instaladoresCarregando.value = false
-    }
 }
 
 onMounted(() => {
@@ -335,80 +262,6 @@ onMounted(() => {
     display: block;
     filter: brightness(0.85);
     transition: filter 0.2s ease;
-}
-
-.intro-download svg {
-    width: 23px;
-    height: 23px;
-    fill: none;
-    stroke: #eee;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-.intro-instaladores-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 2000;
-    display: grid;
-    place-items: center;
-    padding: 16px;
-    background: rgba(0, 0, 0, 0.82);
-    font-family: "Aubrey", system-ui;
-}
-
-.intro-instaladores-dialog {
-    position: relative;
-    width: min(100%, 320px);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 24px;
-    border: 1px solid #444;
-    background: #111;
-    color: #ddd;
-    text-align: center;
-}
-
-.intro-instaladores-dialog h2 {
-    margin: 0;
-    color: #d9a441;
-    font-size: 17px;
-}
-
-.intro-instaladores-dialog p {
-    margin: 0;
-    color: #aaa;
-    font-size: 12px;
-    line-height: 1.5;
-}
-
-.intro-instaladores-fechar {
-    position: absolute;
-    top: 6px;
-    right: 8px;
-    border: 0;
-    background: transparent;
-    color: #999;
-    font: inherit;
-    font-size: 20px;
-    cursor: pointer;
-}
-
-.intro-instalador-link,
-.intro-instaladores-release {
-    padding: 9px 10px;
-    border: 1px solid #d9a441;
-    color: #d9a441;
-    font-size: 13px;
-    text-decoration: none;
-}
-
-.intro-instalador-link:hover,
-.intro-instaladores-release:hover {
-    background: #d9a441;
-    color: #111;
 }
 
 .intro-icone:hover {

@@ -29,6 +29,12 @@ export default {
     const vincularFicha = ref(false)
     const copiado = ref(false)
     const cardAberto = ref(false)
+    const instaladoresAbertos = ref(false)
+    const instaladoresCarregando = ref(false)
+    const instaladoresCarregados = ref(false)
+    const instaladoresErro = ref("")
+    const instaladorLinuxDisponivel = ref(false)
+    const instaladorWindowsDisponivel = ref(false)
     const iniciativaDiscordStatus = ref("")
     const API_LOCAL = "http://127.0.0.1:3001"
     const API_CONFIGURADA = (import.meta.env.VITE_BOT_API_URL || "").replace(/\/+$/, "")
@@ -52,6 +58,40 @@ export default {
 
     function alternarPastas() {
       playlistRef.value?.alternarPastas?.()
+    }
+
+    async function abrirInstaladores() {
+      instaladoresAbertos.value = true
+      instaladoresCarregados.value = false
+      instaladoresCarregando.value = true
+      instaladoresErro.value = ""
+
+      try {
+        const response = await fetch(
+          "https://api.github.com/repos/IGU-Felix/noite-eterna-ficha/releases/latest",
+          { headers: { Accept: "application/vnd.github+json" } }
+        )
+        if (!response.ok) {
+          throw new Error(`O GitHub respondeu com status ${response.status}.`)
+        }
+
+        const release = await response.json()
+        const tagValida = /^v\d+\.\d+\.\d+$/.test(release.tag_name || "")
+        const assets = Array.isArray(release.assets) ? release.assets : []
+        const nomes = new Set(
+          assets
+            .filter(asset => asset && typeof asset.name === "string")
+            .map(asset => asset.name)
+        )
+        instaladorLinuxDisponivel.value = tagValida && nomes.has("Noite-Eterna-Linux-amd64.deb")
+        instaladorWindowsDisponivel.value = tagValida && nomes.has("Noite-Eterna-Windows-x64.exe")
+        instaladoresCarregados.value = true
+      } catch (erro) {
+        const detalhe = erro instanceof Error ? erro.message : String(erro)
+        instaladoresErro.value = `Não foi possível consultar os instaladores. ${detalhe}`
+      } finally {
+        instaladoresCarregando.value = false
+      }
     }
 
     function sincronizarOrdemIniciativa(participantes) {
@@ -289,6 +329,12 @@ export default {
       sessaoEstado,
       modo, nomeInput, codigoPersonalizado, codigoParaEntrar, vincularFicha, copiado,
       cardAberto,
+      instaladoresAbertos,
+      instaladoresCarregando,
+      instaladoresCarregados,
+      instaladoresErro,
+      instaladorLinuxDisponivel,
+      instaladorWindowsDisponivel,
       iniciativaDiscordStatus,
       ehMestre, ehJogador,
       todosJogadoresRolaram,
@@ -302,6 +348,7 @@ export default {
       enviarIniciativasDiscord,
       iniciarArrasteIniciativa, soltarIniciativa,
       alternarPastas,
+      abrirInstaladores,
       estiloJanela, iniciarArraste
     }
   }
