@@ -1,7 +1,8 @@
+import asyncio
 import shlex
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 from music_service import (
     DiagnosticAudioSource,
@@ -116,6 +117,90 @@ class MusicServiceTests(unittest.TestCase):
         self.assertFalse(failed_status["carregando"])
         self.assertFalse(failed_status["reproduzindo"])
         self.assertIn("sem iniciar o áudio", failed_status["erro"])
+
+
+class VoiceConnectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reuses_guild_voice_client_missing_from_connection_cache(self):
+        service = MusicBotService({})
+        channel = Mock(id=123)
+        channel.connect = AsyncMock()
+        connection = Mock()
+        connection.is_connected.return_value = True
+        connection.channel = channel
+        guild = Mock(id=456, voice_client=connection)
+
+        result = await service._ensure_voice_connection(guild, channel)
+
+        self.assertIs(result, connection)
+        channel.connect.assert_not_awaited()
+        self.assertIs(service.connections["456"], connection)
+
+    async def test_parallel_actions_only_connect_once(self):
+        service = MusicBotService({})
+        channel = Mock(id=123)
+        connection = Mock()
+        connection.is_connected.return_value = True
+        connection.channel = channel
+
+        async def connect(**_kwargs):
+            await asyncio.sleep(0.01)
+            return connection
+
+        channel.connect = AsyncMock(side_effect=connect)
+        guild = Mock(id=456, voice_client=None)
+
+        results = await asyncio.gather(
+            service._ensure_voice_connection(guild, channel),
+            service._ensure_voice_connection(guild, channel),
+        )
+
+        self.assertEqual(results, [connection, connection])
+        channel.connect.assert_awaited_once()
+
+    async def test_existing_connection_recovers_already_connected_error(self):
+        service = MusicBotService({})
+        channel = Mock(id=123)
+        connection = Mock()
+        connection.is_connected.return_value = True
+        connection.channel = channel
+        guild = Mock(id=456, voice_client=None)
+
+        async def connect(**_kwargs):
+            guild.voice_client = connection
+            raise RuntimeError("Already connected to a voice channel.")
+
+        channel.connect = AsyncMock(side_effect=connect)
+
+        result = await service._ensure_voice_connection(guild, channel)
+
+        self.assertIs(result, connection)
+        self.assertIs(service.connections["456"], connection)
+
+    async def test_moves_existing_connection_to_requested_channel(self):
+        service = MusicBotService({})
+        old_channel = Mock(id=123)
+        channel = Mock(id=789, name="Novo canal")
+        connection = Mock()
+        connection.is_connected.return_value = True
+        connection.channel = old_channel
+        connection.is_playing.return_value = False
+        connection.is_paused.return_value = False
+        connection.move_to = AsyncMock()
+        guild = Mock(id=456, voice_client=connection)
+
+        result = await service._ensure_voice_connection(guild, channel)
+
+        self.assertIs(result, connection)
+        connection.move_to.assert_awaited_once_with(channel)
+
+    async def test_connection_errors_propagate_when_no_existing_connection(self):
+        service = MusicBotService({})
+        channel = Mock(id=123)
+        channel.connect = AsyncMock(side_effect=RuntimeError("Connection failed"))
+        guild = Mock(id=456, voice_client=None)
+
+        with self.assertRaisesRegex(RuntimeError, "Connection failed"):
+            await service._ensure_voice_connection(guild, channel)
 
 
 if __name__ == "__main__":

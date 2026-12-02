@@ -201,6 +201,7 @@ class MusicBotService:
         self.reconnect_task: asyncio.Task[Any] | None = None
         self.web_runner: Any = None
         self.connections: dict[str, Any] = {}
+        self.voice_connection_locks: dict[str, asyncio.Lock] = {}
         self.current_urls: dict[str, str] = {}
         self.current_durations: dict[str, float] = {}
         self.playback_started_at: dict[str, float] = {}
@@ -752,18 +753,7 @@ class MusicBotService:
             channel = self._voice_channel(guild, voice_channel_id)
             guild_key = str(guild.id)
             await self._disconnect_other_guild_connections(guild_key)
-            connection = self.connections.get(guild_key) or getattr(guild, "voice_client", None)
-            if not connection or not connection.is_connected():
-                if connection:
-                    await self._disconnect_connection(guild_key, connection)
-                self.connections[guild_key] = await asyncio.wait_for(
-                    channel.connect(timeout=15, reconnect=True), timeout=20
-                )
-            elif not connection.channel or connection.channel.id != channel.id:
-                if connection.is_playing():
-                    connection.stop()
-                await asyncio.wait_for(connection.move_to(channel), timeout=15)
-            self.connections[guild_key] = connection
+            await self._ensure_voice_connection(guild, channel, stop_before_move=True)
             self.on_log(f"Bot conectado ao canal {channel.name}.")
             return {"acao": "move", "canal": channel.name}
         if action == "play":
@@ -786,7 +776,7 @@ class MusicBotService:
             self.paused_playback.discard(guild_key)
             self.starting_playback.add(guild_key)
             task = asyncio.create_task(
-                self._start_playback(guild_key, channel, link, version)
+                self._start_playback(guild_key, guild, channel, link, version)
             )
             self.playback_tasks[guild_key] = task
             return {
@@ -901,6 +891,48 @@ class MusicBotService:
         with contextlib.suppress(asyncio.CancelledError):
             await task
 
+    async def _ensure_voice_connection(
+        self,
+        guild: Any,
+        channel: Any,
+        *,
+        stop_before_move: bool = False,
+    ) -> Any:
+        guild_key = str(guild.id)
+        lock = self.voice_connection_locks.setdefault(guild_key, asyncio.Lock())
+        async with lock:
+            connection = self.connections.get(guild_key)
+            if not connection or not connection.is_connected():
+                connection = getattr(guild, "voice_client", None)
+            if connection and not connection.is_connected():
+                await self._disconnect_connection(guild_key, connection)
+                connection = None
+            if not connection:
+                try:
+                    connection = await asyncio.wait_for(
+                        channel.connect(timeout=15, reconnect=True),
+                        timeout=20,
+                    )
+                except Exception:
+                    existing = getattr(guild, "voice_client", None)
+                    if not existing or not existing.is_connected():
+                        raise
+                    connection = existing
+            if not connection:
+                raise RuntimeError("A conexão de voz não foi estabelecida.")
+            if not connection.channel or connection.channel.id != channel.id:
+                if stop_before_move and connection.is_playing():
+                    connection.stop()
+                elif not stop_before_move and connection.is_paused() and not isinstance(
+                    self.active_sources.get(guild_key), CrossfadeAudioSource
+                ):
+                    connection.stop()
+                if not stop_before_move:
+                    self.on_log(f"Movendo o bot para o canal {channel.name}.")
+                await asyncio.wait_for(connection.move_to(channel), timeout=15)
+            self.connections[guild_key] = connection
+            return connection
+
     async def _disconnect_connection(self, guild_key: str, connection: Any) -> None:
         if self.connections.get(guild_key) is connection:
             self.connections.pop(guild_key, None)
@@ -910,25 +942,16 @@ class MusicBotService:
             await asyncio.wait_for(connection.disconnect(force=True), timeout=5)
 
     async def _start_playback(
-        self, guild_key: str, channel: Any, url: str, version: int
+        self,
+        guild_key: str,
+        guild: Any,
+        channel: Any,
+        url: str,
+        version: int,
     ) -> None:
         task = asyncio.current_task()
         try:
-            connection = self.connections.get(guild_key)
-            if not connection or not connection.is_connected():
-                if connection:
-                    await self._disconnect_connection(guild_key, connection)
-                connection = await asyncio.wait_for(
-                    channel.connect(timeout=15, reconnect=True), timeout=20
-                )
-                self.connections[guild_key] = connection
-            elif not connection.channel or connection.channel.id != channel.id:
-                if connection.is_paused() and not isinstance(
-                    self.active_sources.get(guild_key), CrossfadeAudioSource
-                ):
-                    connection.stop()
-                self.on_log(f"Movendo o bot para o canal {channel.name}.")
-                await asyncio.wait_for(connection.move_to(channel), timeout=15)
+            connection = await self._ensure_voice_connection(guild, channel)
             if self.playback_versions.get(guild_key) != version:
                 return
             duration = await self._play(connection, url, guild_key, version)
