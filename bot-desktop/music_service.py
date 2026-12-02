@@ -31,6 +31,8 @@ except ImportError:
 
 logger = logging.getLogger("noite-eterna-bot")
 TRANSITION_SECONDS = 4.0
+MIN_AUDIBLE_PCM_PEAK = 64
+SILENCE_DIAGNOSTIC_FRAMES = 150
 DATABASE_DIR = Path(
     os.environ.get(
         "NOITE_ETERNA_DATABASE_DIR",
@@ -124,6 +126,9 @@ class DiagnosticAudioSource(AudioSource):
         self.on_log = on_log
         self.on_audio_data = on_audio_data
         self.audio_received = False
+        self.diagnostic_frames = 0
+        self.diagnostic_peak = 0
+        self.silence_diagnostic_logged = False
 
     def is_opus(self) -> bool:
         return False
@@ -131,20 +136,31 @@ class DiagnosticAudioSource(AudioSource):
     def read(self) -> bytes:
         frame = self.source.read()
         if frame and not self.audio_received:
+            self.diagnostic_frames += 1
             sample_bytes = frame[: len(frame) - len(frame) % 2]
             if any(sample_bytes):
                 peak = max(
                     abs(sample[0])
                     for sample in struct.iter_unpack("<h", sample_bytes)
                 )
-                if peak:
-                    self.audio_received = True
-                    self.on_log(
-                        f"Áudio PCM não silencioso recebido do FFmpeg "
-                        f"(pico {peak}/32768)."
-                    )
-                    if self.on_audio_data:
-                        self.on_audio_data()
+                self.diagnostic_peak = max(self.diagnostic_peak, peak)
+            if self.diagnostic_peak >= MIN_AUDIBLE_PCM_PEAK:
+                self.audio_received = True
+                self.on_log(
+                    "Áudio PCM não silencioso recebido do FFmpeg "
+                    f"(pico máximo {self.diagnostic_peak}/32768)."
+                )
+                if self.on_audio_data:
+                    self.on_audio_data()
+            elif (
+                self.diagnostic_frames >= SILENCE_DIAGNOSTIC_FRAMES
+                and not self.silence_diagnostic_logged
+            ):
+                self.silence_diagnostic_logged = True
+                self.on_log(
+                    "AVISO no áudio/FFmpeg: os primeiros quadros estão quase "
+                    f"silenciosos (pico máximo {self.diagnostic_peak}/32768)."
+                )
         return frame
 
     def cleanup(self) -> None:

@@ -104,8 +104,49 @@ class MusicServiceTests(unittest.TestCase):
         on_audio_data.assert_called_once_with()
         self.assertEqual(
             messages,
-            ["Áudio PCM não silencioso recebido do FFmpeg (pico 12000/32768)."],
+            [
+                "Áudio PCM não silencioso recebido do FFmpeg "
+                "(pico máximo 12000/32768)."
+            ],
         )
+
+    def test_quiet_pcm_is_reported_and_does_not_mark_playback_audible(self):
+        source = Mock()
+        source.read.return_value = struct.pack("<hh", 2, -2)
+        on_audio_data = Mock()
+        messages = []
+        diagnostic_source = DiagnosticAudioSource(
+            source,
+            tempfile.TemporaryFile(),
+            messages.append,
+            on_audio_data,
+        )
+
+        for _ in range(150):
+            diagnostic_source.read()
+
+        self.assertFalse(diagnostic_source.audio_received)
+        on_audio_data.assert_not_called()
+        self.assertEqual(
+            messages,
+            [
+                "AVISO no áudio/FFmpeg: os primeiros quadros estão quase "
+                "silenciosos (pico máximo 2/32768)."
+            ],
+        )
+
+        source.read.return_value = struct.pack("<hh", 12000, -12000)
+        diagnostic_source.read()
+
+        self.assertTrue(diagnostic_source.audio_received)
+        on_audio_data.assert_called_once_with()
+        self.assertEqual(
+            messages[-1],
+            "Áudio PCM não silencioso recebido do FFmpeg "
+            "(pico máximo 12000/32768).",
+        )
+
+        diagnostic_source.cleanup()
 
     def test_voice_output_diagnostic_reports_permissions_and_mute_state(self):
         messages = []
