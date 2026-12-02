@@ -112,16 +112,29 @@ class CrossfadeAudioSource(AudioSource):
 
 
 class DiagnosticAudioSource(AudioSource):
-    def __init__(self, source: Any, stderr: Any, on_log: Any) -> None:
+    def __init__(
+        self,
+        source: Any,
+        stderr: Any,
+        on_log: Any,
+        on_audio_data: Any = None,
+    ) -> None:
         self.source = source
         self.stderr = stderr
         self.on_log = on_log
+        self.on_audio_data = on_audio_data
+        self.audio_received = False
 
     def is_opus(self) -> bool:
         return False
 
     def read(self) -> bytes:
-        return self.source.read()
+        frame = self.source.read()
+        if frame and not self.audio_received:
+            self.audio_received = True
+            if self.on_audio_data:
+                self.on_audio_data()
+        return frame
 
     def cleanup(self) -> None:
         try:
@@ -148,6 +161,10 @@ class DiagnosticAudioSource(AudioSource):
                     details = "\n".join(error_lines[-10:])
                     details = re.sub(r"https?://[^\s]+", "[URL]", details)
                     self.on_log(f"ERRO no áudio/FFmpeg: {details}")
+                elif not self.audio_received:
+                    self.on_log(
+                        "ERRO no áudio/FFmpeg: o stream terminou sem fornecer áudio."
+                    )
 
 
 def _format_ffmpeg_headers(headers: Any) -> str:
@@ -193,6 +210,8 @@ class MusicBotService:
         self.playback_tasks: dict[str, asyncio.Task[Any]] = {}
         self.active_sources: dict[str, Any] = {}
         self.playback_versions: dict[str, int] = {}
+        self.audio_started_versions: dict[str, int] = {}
+        self.playback_errors: dict[str, str] = {}
         self.starting_playback: set[str] = set()
         self.ficha_presence = {"em": 0, "aberta": False}
         self.current_site_url = ""
@@ -758,6 +777,8 @@ class MusicBotService:
             await self._cancel_playback(guild_key)
             version = self.playback_versions.get(guild_key, 0) + 1
             self.playback_versions[guild_key] = version
+            self.audio_started_versions.pop(guild_key, None)
+            self.playback_errors.pop(guild_key, None)
             self.current_urls[guild_key] = link
             self.current_durations.pop(guild_key, None)
             self.playback_started_at.pop(guild_key, None)
@@ -813,6 +834,8 @@ class MusicBotService:
             if connection:
                 connection.stop()
             self.starting_playback.discard(guild_key)
+            self.audio_started_versions.pop(guild_key, None)
+            self.playback_errors.pop(guild_key, None)
             self.paused_elapsed.pop(guild_key, None)
             self.paused_playback.discard(guild_key)
             self.loop_enabled.discard(guild_key)
@@ -831,6 +854,8 @@ class MusicBotService:
             self.paused_elapsed.pop(guild_key, None)
             self.paused_playback.discard(guild_key)
             self.starting_playback.discard(guild_key)
+            self.audio_started_versions.pop(guild_key, None)
+            self.playback_errors.pop(guild_key, None)
             self.loop_enabled.discard(guild_key)
             return {"acao": "stop", "parou": True}
         raise ValueError("Ação musical desconhecida.")
@@ -852,6 +877,8 @@ class MusicBotService:
             self.paused_elapsed.pop(guild_key, None)
             self.paused_playback.discard(guild_key)
             self.starting_playback.discard(guild_key)
+            self.audio_started_versions.pop(guild_key, None)
+            self.playback_errors.pop(guild_key, None)
             self.loop_enabled.discard(guild_key)
 
     @staticmethod
@@ -908,12 +935,15 @@ class MusicBotService:
             if self.playback_versions.get(guild_key) != version:
                 return
             self.current_durations[guild_key] = duration
-            self.playback_started_at[guild_key] = time.monotonic()
             self.on_log(f"Reproduzindo música no servidor {guild_key}.")
         except asyncio.CancelledError:
             raise
         except Exception as erro:
             self.on_log(f"ERRO ao reproduzir música: {erro}")
+            if self.playback_versions.get(guild_key) == version:
+                self.playback_errors[guild_key] = (
+                    "Não foi possível iniciar o áudio. Consulte o log do Noite Eterna no Linux."
+                )
             connection = self.connections.pop(guild_key, None)
             if connection:
                 await self._disconnect_connection(guild_key, connection)
@@ -939,7 +969,15 @@ class MusicBotService:
             "socket_timeout": 15,
         }
         with yt_dlp.YoutubeDL(options) as downloader:
-            info = await asyncio.to_thread(downloader.extract_info, url, download=False)
+            try:
+                info = await asyncio.wait_for(
+                    asyncio.to_thread(downloader.extract_info, url, download=False),
+                    timeout=45,
+                )
+            except asyncio.TimeoutError as erro:
+                raise RuntimeError(
+                    "O YouTube demorou demais para preparar o áudio."
+                ) from erro
         stream_url = info.get("url") if info else None
         if not stream_url:
             raise RuntimeError("Não foi possível obter o áudio do link.")
@@ -965,9 +1003,17 @@ class MusicBotService:
             discord.PCMVolumeTransformer(raw_source, volume=1.0),
             stderr,
             self.on_log,
+            lambda: self._mark_audio_started(guild_key, version),
         )
 
         def report_player_error(error: Exception | None) -> None:
+            if self.loop and self.loop.is_running():
+                self.loop.call_soon_threadsafe(
+                    self._mark_audio_finished,
+                    guild_key,
+                    version,
+                    error is not None or not source.audio_received,
+                )
             if error is None:
                 self.on_log("Reprodução finalizada.")
                 self.loop.call_soon_threadsafe(
@@ -991,6 +1037,35 @@ class MusicBotService:
         self.active_sources[guild_key] = mixer
         connection.play(mixer, after=report_player_error)
         return duration
+
+    def _mark_audio_started(self, guild_key: str, version: int) -> None:
+        if self.loop and self.loop.is_running():
+            self.loop.call_soon_threadsafe(
+                self._set_audio_started,
+                guild_key,
+                version,
+            )
+
+    def _set_audio_started(self, guild_key: str, version: int) -> None:
+        if self.playback_versions.get(guild_key) == version:
+            self.audio_started_versions[guild_key] = version
+            self.playback_errors.pop(guild_key, None)
+            self.playback_started_at[guild_key] = time.monotonic()
+
+    def _mark_audio_finished(
+        self,
+        guild_key: str,
+        version: int,
+        failed: bool = False,
+    ) -> None:
+        if self.playback_versions.get(guild_key) == version:
+            self.audio_started_versions.pop(guild_key, None)
+            self.playback_errors.pop(guild_key, None)
+            self.playback_started_at.pop(guild_key, None)
+            if failed:
+                self.playback_errors[guild_key] = (
+                    "A reprodução terminou sem iniciar o áudio. Consulte o log do Noite Eterna no Linux."
+                )
 
     async def _repeat_finished_track(self, guild_key: str, version: int) -> None:
         if (
@@ -1018,12 +1093,21 @@ class MusicBotService:
         duration = self.current_durations.get(key, 0)
         started_at = self.playback_started_at.get(key)
         elapsed = min(max(time.monotonic() - started_at, 0), duration) if started_at else 0
+        connection = self.connections.get(key)
+        player_active = bool(connection and connection.is_playing())
+        audio_started = (
+            self.audio_started_versions.get(key) == self.playback_versions.get(key)
+        )
+        playback_error = self.playback_errors.get(key)
         return {
             "atual": self.current_urls.get(key),
             "loop": key in self.loop_enabled,
-            "reproduzindo": key in self.starting_playback or bool(
-                self.connections.get(key) and self.connections[key].is_playing()
+            "erro": playback_error,
+            "carregando": not playback_error and (
+                key in self.starting_playback
+                or (player_active and not audio_started)
             ),
+            "reproduzindo": not playback_error and player_active and audio_started,
             "pausada": key in self.paused_playback,
             "decorrido": self.paused_elapsed.get(key, elapsed),
             "duracao": duration,

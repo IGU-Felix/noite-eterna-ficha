@@ -42,6 +42,8 @@
             <span class="playlist-kicker">Noite Real da Música</span>
             <strong>{{ musicaExibida?.nome || "Nenhuma música selecionada" }}</strong>
             <small>[{{ pastaExibida?.nome || "Pastas" }}]</small>
+            <small v-if="progresso.carregando" role="status">Carregando áudio...</small>
+            <small v-else-if="progresso.erro" role="alert">{{ progresso.erro }}</small>
           </div>
           <span class="playlist-fechar">×</span>
         </div>
@@ -50,7 +52,7 @@
             type="button"
             class="playlist-btn playlist-btn-controle"
             @click="alternarPausa"
-            :disabled="!musicaExibida?.link || enviando"
+            :disabled="!musicaExibida?.link || enviando || progresso.carregando"
             :aria-label="playlistTocando ? 'Pausar música' : 'Continuar música'"
           >
             <img :src="playlistTocando ? pauseIcon : playIcon" alt="" />
@@ -60,7 +62,7 @@
             class="playlist-btn playlist-btn-controle playlist-btn-loop"
             :class="{ 'playlist-loop-ativo': loopAtivo }"
             @click="alternarLoop"
-            :disabled="!musicaExibida?.link || enviando"
+            :disabled="!musicaExibida?.link || enviando || progresso.carregando"
             :aria-label="loopAtivo ? 'Desativar loop' : 'Ativar loop'"
           >
             <img :src="loopIcon" alt="" />
@@ -113,7 +115,7 @@
               <input v-model="musica.link" placeholder="YouTube ou Spotify" type="url" aria-label="Link da música" @input="agendarPersistencia" @change="atualizarCapa(musica)" />
             </div>
             <div class="playlist-musica-acoes">
-              <button type="button" class="playlist-btn playlist-btn-controle" @click.stop="selecionarMusica(pasta, musica)" :disabled="!musica.link || enviando" aria-label="Reproduzir música">
+              <button type="button" class="playlist-btn playlist-btn-controle" @click.stop="selecionarMusica(pasta, musica)" :disabled="!musica.link || enviando || progresso.carregando" aria-label="Reproduzir música">
                 <img :src="musicaTocando?.id === musica.id && playlistTocando ? pauseIcon : playIcon" alt="" />
               </button>
               <button
@@ -121,7 +123,7 @@
                 class="playlist-btn playlist-btn-controle playlist-btn-loop"
                 :class="{ 'playlist-loop-ativo': musicaTocando?.id === musica.id && loopAtivo }"
                 @click.stop="alternarLoopMusica(pasta, musica)"
-                :disabled="!musica.link || enviando"
+                :disabled="!musica.link || enviando || progresso.carregando"
                 aria-label="Ativar loop da música"
               >
                 <img :src="loopIcon" alt="" />
@@ -165,7 +167,15 @@ const pastaAtualId = ref(localStorage.getItem("noite-eterna-playlist-pasta-atual
 const musicaAtualId = ref(localStorage.getItem("noite-eterna-playlist-musica-atual") || "")
 const servidorId = ref(localStorage.getItem("noite-eterna-playlist-servidor") || "")
 const canalVozId = ref(localStorage.getItem("noite-eterna-playlist-canal-voz") || "")
-const progresso = ref({ atual: "", decorrido: 0, duracao: 0, reproduzindo: false, pausada: false })
+const progresso = ref({
+  atual: "",
+  decorrido: 0,
+  duracao: 0,
+  carregando: false,
+  erro: "",
+  reproduzindo: false,
+  pausada: false
+})
 const loopAtivo = ref(false)
 const brilhoAtivo = ref(false)
 let intervaloStatus = null
@@ -456,12 +466,19 @@ async function carregarStatus() {
       atual: typeof dados.atual === "string" ? dados.atual : "",
       decorrido: Number(dados.decorrido) || 0,
       duracao: Number(dados.duracao) || 0,
+      carregando: dados.carregando === true,
+      erro: typeof dados.erro === "string" ? dados.erro : "",
       reproduzindo: dados.reproduzindo === true,
       pausada: dados.pausada === true
     }
     loopAtivo.value = dados.loop === true
     if (dados.reproduzindo === true) {
       brilhoAtivo.value = true
+      ultimoPlaySolicitado = 0
+    } else if (dados.carregando === true) {
+      brilhoAtivo.value = false
+    } else if (dados.erro) {
+      brilhoAtivo.value = false
       ultimoPlaySolicitado = 0
     } else if (dados.pausada === true) {
       brilhoAtivo.value = false
@@ -727,9 +744,12 @@ async function enviarComando(link = "", acao = "play") {
   enviando.value = true
   if (acao === "play") {
     loopAtivo.value = false
-    brilhoAtivo.value = true
+    brilhoAtivo.value = false
     ultimoPlaySolicitado = Date.now()
-    progresso.value.reproduzindo = true
+    progresso.value.atual = link
+    progresso.value.carregando = true
+    progresso.value.erro = ""
+    progresso.value.reproduzindo = false
     progresso.value.pausada = false
   }
   if (acao === "pause") {
@@ -758,6 +778,13 @@ async function enviarComando(link = "", acao = "play") {
     mostrarMensagem(resultado.iniciando ? "Música sendo carregada..." : "Comando enviado ao Discord.")
     await carregarStatus()
   } catch (erro) {
+    if (acao === "play") {
+      ultimoPlaySolicitado = 0
+      progresso.value.carregando = false
+      progresso.value.erro = erro.message || "Não foi possível enviar o comando."
+      progresso.value.reproduzindo = false
+      brilhoAtivo.value = false
+    }
     mostrarMensagem(
       erro.message || "Não foi possível conectar ao bot. Verifique se o aplicativo está aberto."
     )
