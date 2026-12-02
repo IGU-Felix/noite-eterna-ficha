@@ -131,9 +131,20 @@ class DiagnosticAudioSource(AudioSource):
     def read(self) -> bytes:
         frame = self.source.read()
         if frame and not self.audio_received:
-            self.audio_received = True
-            if self.on_audio_data:
-                self.on_audio_data()
+            sample_bytes = frame[: len(frame) - len(frame) % 2]
+            if any(sample_bytes):
+                peak = max(
+                    abs(sample[0])
+                    for sample in struct.iter_unpack("<h", sample_bytes)
+                )
+                if peak:
+                    self.audio_received = True
+                    self.on_log(
+                        f"Áudio PCM não silencioso recebido do FFmpeg "
+                        f"(pico {peak}/32768)."
+                    )
+                    if self.on_audio_data:
+                        self.on_audio_data()
         return frame
 
     def cleanup(self) -> None:
@@ -163,7 +174,7 @@ class DiagnosticAudioSource(AudioSource):
                     self.on_log(f"ERRO no áudio/FFmpeg: {details}")
                 elif not self.audio_received:
                     self.on_log(
-                        "ERRO no áudio/FFmpeg: o stream terminou sem fornecer áudio."
+                        "ERRO no áudio/FFmpeg: o stream terminou sem fornecer áudio audível."
                     )
 
 
@@ -933,6 +944,21 @@ class MusicBotService:
             self.connections[guild_key] = connection
             return connection
 
+    def _log_voice_output_state(self, guild: Any, channel: Any) -> None:
+        member = getattr(guild, "me", None)
+        if member is None:
+            self.on_log("Diagnóstico Discord: membro do bot indisponível.")
+            return
+        permissions = channel.permissions_for(member)
+        voice_state = getattr(member, "voice", None)
+        self.on_log(
+            "Diagnóstico Discord: "
+            f"permissão_falar={permissions.speak}; "
+            f"mutado_servidor={getattr(voice_state, 'mute', None)}; "
+            f"mutado_pelo_bot={getattr(voice_state, 'self_mute', None)}; "
+            f"suprimido_no_palco={getattr(voice_state, 'suppress', None)}."
+        )
+
     async def _disconnect_connection(self, guild_key: str, connection: Any) -> None:
         if self.connections.get(guild_key) is connection:
             self.connections.pop(guild_key, None)
@@ -952,13 +978,16 @@ class MusicBotService:
         task = asyncio.current_task()
         try:
             connection = await self._ensure_voice_connection(guild, channel)
+            self._log_voice_output_state(guild, channel)
             if self.playback_versions.get(guild_key) != version:
                 return
             duration = await self._play(connection, url, guild_key, version)
             if self.playback_versions.get(guild_key) != version:
                 return
             self.current_durations[guild_key] = duration
-            self.on_log(f"Reproduzindo música no servidor {guild_key}.")
+            self.on_log(
+                f"FFmpeg iniciado no servidor {guild_key}; aguardando áudio audível."
+            )
         except asyncio.CancelledError:
             raise
         except Exception as erro:

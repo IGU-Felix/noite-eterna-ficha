@@ -1,5 +1,6 @@
 import asyncio
 import shlex
+import struct
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock
@@ -69,26 +70,62 @@ class MusicServiceTests(unittest.TestCase):
 
         self.assertEqual(
             messages,
-            ["ERRO no áudio/FFmpeg: o stream terminou sem fornecer áudio."],
+            ["ERRO no áudio/FFmpeg: o stream terminou sem fornecer áudio audível."],
         )
 
-    def test_audio_data_callback_runs_only_after_first_nonempty_frame(self):
+    def test_audio_data_callback_runs_only_after_non_silent_pcm(self):
         source = Mock()
-        source.read.side_effect = [b"", b"pcm", b"pcm"]
+        source.read.side_effect = [
+            b"\x00" * 4,
+            struct.pack("<hh", 12000, -12000),
+            struct.pack("<hh", 10000, -10000),
+        ]
         on_audio_data = Mock()
+        messages = []
         diagnostic_source = DiagnosticAudioSource(
             source,
             tempfile.TemporaryFile(),
-            Mock(),
+            messages.append,
             on_audio_data,
         )
 
-        self.assertEqual(diagnostic_source.read(), b"")
-        self.assertEqual(diagnostic_source.read(), b"pcm")
-        self.assertEqual(diagnostic_source.read(), b"pcm")
+        self.assertEqual(diagnostic_source.read(), b"\x00" * 4)
+        self.assertFalse(diagnostic_source.audio_received)
+        self.assertEqual(
+            diagnostic_source.read(),
+            struct.pack("<hh", 12000, -12000),
+        )
+        self.assertEqual(
+            diagnostic_source.read(),
+            struct.pack("<hh", 10000, -10000),
+        )
         diagnostic_source.cleanup()
 
         on_audio_data.assert_called_once_with()
+        self.assertEqual(
+            messages,
+            ["Áudio PCM não silencioso recebido do FFmpeg (pico 12000/32768)."],
+        )
+
+    def test_voice_output_diagnostic_reports_permissions_and_mute_state(self):
+        messages = []
+        service = MusicBotService({}, on_log=messages.append)
+        member = Mock()
+        member.voice = Mock(mute=False, self_mute=False, suppress=False)
+        channel = Mock()
+        channel.permissions_for.return_value.speak = True
+        guild = Mock(me=member)
+
+        service._log_voice_output_state(guild, channel)
+
+        self.assertEqual(
+            messages,
+            [
+                "Diagnóstico Discord: permissão_falar=True; "
+                "mutado_servidor=False; mutado_pelo_bot=False; "
+                "suprimido_no_palco=False."
+            ],
+        )
 
     def test_status_reports_loading_until_audio_frames_arrive(self):
         service = MusicBotService({})
